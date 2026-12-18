@@ -10,6 +10,11 @@ contents="$app/Contents"
 bin="$contents/MacOS"
 mkdir -p "$bin" "$contents/Resources"
 . tools/update-repo.sh
+if [[ ${MP_MAC_PREVIEW:-} == 1 ]]; then
+    [[ -n $repo && -z ${MP_MAC_APP_IDENTITY:-} && -z ${MP_MAC_INSTALLER_IDENTITY:-} ]] ||
+        { echo "Preview requires an update repository and no Developer ID identities." >&2; exit 2; }
+    update_flags+=" -X main.updateChannel=macos-preview"
+fi
 go build -ldflags="$update_flags" -buildvcs=false -trimpath -o "$bin/mpclient" ./cmd/mpclient
 (cd macclient/capture && go build -buildvcs=false -trimpath -mod=readonly -o "$bin/mpcapture" .)
 clang -O2 -Wall -Werror -fobjc-arc -framework Foundation -framework SystemConfiguration macclient/Lease.m -o "$bin/mptun"
@@ -31,7 +36,7 @@ cat > "$contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>MultiPassportClient</string>
 <key>CFBundleIconFile</key><string>MultiPassport.icns</string>
 <key>CFBundleShortVersionString</key><string>2.3.0</string>
-<key>CFBundleVersion</key><string>33</string>
+<key>CFBundleVersion</key><string>34</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSCameraUsageDescription</key><string>Сканирование одноразового QR-кода сервера MultiPassport.</string>
 <key>CFBundlePackageType</key><string>APPL</string>

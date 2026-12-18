@@ -1,5 +1,7 @@
 # Установка и обновление клиентов
 
+[macOS 15+ · Apple Silicon · Preview 34](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-34) · [Android 10+ · ARM64 · APK 14](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-14)
+
 Сервер и клиенты собираются отдельно. Серверный черновик в GitHub Releases не публикует клиентские файлы. Для проверки локального комплекта из каталога пакетов на Mac выполните `shasum -a 256 -c SHA256SUMS`. Контрольная сумма позволяет сверить полученные байты. Для распространения требуется также проверить издателя.
 
 ## Проверка обновлений
@@ -13,8 +15,11 @@
 | Канал | Шаблон имени файла для GitHub Releases |
 | --- | --- |
 | macOS с подписью издателя | `MultiPassport-<версия>-<сборка>-macOS-arm64-signed.pkg` |
+| macOS Preview, только для этого канала | `MultiPassport-<версия>-<сборка>-macOS-arm64-preview.pkg` |
 | Android с постоянной подписью | `MultiPassport-<версия>-<сборка>-Android-arm64.apk` |
 | Пилот Android | `MultiPassport-<версия>-pilot.<сборка>-Android-arm64.apk` |
+
+macOS Preview видит предварительные выпуски с файлами `-preview.pkg` и обычные выпуски с `-signed.pkg`. Обычный канал macOS пропускает предварительные сборки.
 
 Пилот Android также видит предварительные выпуски. Смена ключа при переходе на стабильную сборку требует переустановки и новой привязки. Сначала подготовьте приглашение.
 
@@ -29,6 +34,19 @@
 
 ## Mac
 
+В [предварительном выпуске](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-34) приложение имеет подпись ad hoc. У PKG нет подписи Developer ID и нотариального заверения Apple. macOS может заблокировать установку. Оставьте Gatekeeper включённым. Если установка заблокирована, можно собрать проект локально.
+
+Сохраните PKG, `SHA256SUMS`, `SHA256SUMS.sig` и `release-public.pem` в отдельную папку. Выполните команды из этой папки. Сверьте [отпечаток ключа](../deploy/release-public.sha256) с доверенной копией. Отдельная подпись проекта подтверждает контрольную сумму файла. Она не заменяет проверку Apple.
+
+```bash
+(
+  set -e
+  echo "09f7943b69e293c1641bd61addafacc5156cbccac00a7e11ad4e8146efe9ff29  release-public.pem" | shasum -a 256 -c -
+  openssl dgst -sha256 -verify release-public.pem -signature SHA256SUMS.sig SHA256SUMS
+  shasum -a 256 -c SHA256SUMS
+)
+```
+
 Apple Silicon, целевая версия macOS 15 или новее. Для установки нужен локальный графический сеанс и подтверждение администратора. Войдите под пользователем, который будет управлять TUN. При обновлении сначала отключите TUN и завершите приложение через меню. Не удаляйте приложение с очисткой его данных.
 
 1. Проверьте происхождение PKG. Файл с окончанием `-local.pkg` предназначен только для проверки собственной локальной сборки. В нём приложение подписано ad hoc, пакет не имеет подписи Developer ID. Загруженный из интернета экземпляр может быть заблокирован macOS. Не отключайте Gatekeeper.
@@ -40,7 +58,9 @@ Apple Silicon, целевая версия macOS 15 или новее. Для у
 
 На Mac с Apple Silicon подготовьте инструменты из [руководства клиента](../macclient/README.md). Из корня чистого дерева выполните `make test-macos package-macos`. Готовый PKG находится в `build/installers/`. Сборка не запускает системный установщик. Повторный запуск защищает существующий PKG от замены. Предыдущий комплект храните отдельно.
 
-Перед выпуском укажите в окружении `MP_MAC_APP_IDENTITY` и `MP_MAC_INSTALLER_IDENTITY` с полными именами сертификатов Developer ID Application и Developer ID Installer одного издателя в связке ключей. При наличии только одного параметра сборка прерывается. Подпись приложения выполняется до фиксации CDHash. Не переподписывайте содержимое готового PKG.
+Для сборки Preview используйте `MP_MAC_PREVIEW=1 MP_UPDATE_REPO=lesa80/MultiPassport make package-macos`. Перед публикацией создайте отдельную подпись манифеста контрольных сумм.
+
+Для выпуска с Developer ID укажите в окружении `MP_MAC_APP_IDENTITY` и `MP_MAC_INSTALLER_IDENTITY` с полными именами сертификатов Developer ID Application и Developer ID Installer одного издателя в связке ключей. При наличии только одного параметра сборка прерывается. Подпись приложения выполняется до фиксации CDHash. Не переподписывайте содержимое готового PKG.
 
 Для распространения вне App Store потребуется отдельно провести [нотариальное заверение Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), прикрепить результат к PKG, проверить `pkgutil --check-signature`, `xcrun stapler validate` и `spctl --assess --type install --verbose` для итогового файла. Затем пересчитать SHA-256. Обычная сборка не отправляет приложение на нотариальное заверение.
 

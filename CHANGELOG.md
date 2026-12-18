@@ -1,5 +1,11 @@
 # Changes
 
+## 2.3.0 · Clients
+
+- Publish Android build 14 with the permanent release certificate. A pilot installation needs a new pairing when migrating to this key.
+- Add macOS Preview build 34 for Apple Silicon. Only a preview build checks for ad hoc preview PKGs. The standard channel still requires the signed package name.
+- Configure both clients to check the public repository on request.
+
 ## 2.3.0-rc.1 · Server release candidate
 
 - Package the Linux server for Ubuntu and Pop!_OS on amd64 and arm64. The initial setup works with a physical interface alone. The server release contains no client binaries.

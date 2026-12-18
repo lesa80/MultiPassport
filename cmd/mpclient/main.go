@@ -26,6 +26,9 @@ import (
 	"multipassport.local/v2/internal/diagnostic"
 )
 
+// Only the opt-in preview build also checks for ad hoc macOS packages.
+var updateChannel = "macos"
+
 func main() {
 	log.SetFlags(0)
 	if err := run(); err != nil {
@@ -59,7 +62,7 @@ func run() error {
 		if err != nil || build < 1 {
 			return errors.New("укажите номер сборки")
 		}
-		return json.NewEncoder(os.Stdout).Encode(clientupdate.Check("macos", build))
+		return json.NewEncoder(os.Stdout).Encode(clientupdate.Check(updateChannel, build))
 	case "catalog":
 		return json.NewEncoder(os.Stdout).Encode(device.SavedServers(root))
 	case "select":

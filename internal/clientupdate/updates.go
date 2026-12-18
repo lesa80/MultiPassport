@@ -35,7 +35,7 @@ type release struct {
 
 var slug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
 var tagName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,127}$`)
-var assetName = regexp.MustCompile(`^MultiPassport-([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})(-pilot\.|-)([1-9][0-9]{0,9})-(macOS-arm64-signed\.pkg|Android-arm64\.apk)$`)
+var assetName = regexp.MustCompile(`^MultiPassport-([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})(-pilot\.|-)([1-9][0-9]{0,9})-(macOS-arm64-(?:signed|preview)\.pkg|Android-arm64\.apk)$`)
 
 type candidate struct {
 	version, tag string
@@ -44,7 +44,7 @@ type candidate struct {
 }
 
 func (best *candidate) consider(r release, channel string) {
-	if r.Draft || r.Prerelease && channel != "android-pilot" || !tagName.MatchString(r.Tag) {
+	if r.Draft || r.Prerelease && channel != "android-pilot" && channel != "macos-preview" || !tagName.MatchString(r.Tag) {
 		return
 	}
 	for _, asset := range r.Assets {
@@ -56,8 +56,12 @@ func (best *candidate) consider(r release, channel string) {
 			continue
 		}
 		pilot := match[2] == "-pilot."
-		mac := match[4] == "macOS-arm64-signed.pkg"
-		if (channel == "macos") != mac || pilot && channel != "android-pilot" {
+		preview := match[4] == "macOS-arm64-preview.pkg"
+		mac := preview || match[4] == "macOS-arm64-signed.pkg"
+		if preview && (channel != "macos-preview" || !r.Prerelease) {
+			continue
+		}
+		if (channel == "macos" || channel == "macos-preview") != mac || pilot && channel != "android-pilot" {
 			continue
 		}
 		build, err := strconv.Atoi(match[3])
@@ -83,7 +87,7 @@ func check(ctx context.Context, client *http.Client, repo, channel string, insta
 	if repo == "" {
 		return Result{Message: "Проверка станет доступна в сборке с адресом GitHub Releases."}, nil
 	}
-	if !slug.MatchString(repo) || installed < 1 || (channel != "macos" && channel != "android" && channel != "android-pilot") {
+	if !slug.MatchString(repo) || installed < 1 || (channel != "macos" && channel != "macos-preview" && channel != "android" && channel != "android-pilot") {
 		return Result{}, errors.New("invalid update configuration")
 	}
 	var best candidate
