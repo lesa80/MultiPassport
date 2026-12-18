@@ -35,6 +35,7 @@ export default function Routing({d,cfg,patch,groupsPage}) {
   const interfaces = Object.keys(exits).sort((a,b)=>exits[a].type.localeCompare(exits[b].type)).flatMap(id=>exits[id].type==='physical'?[id,'lan:'+id,'wifi:'+id]:[id])
   const state = id=>d.exits.find(x=>x.id===base(id))
   const devices = id=>(state(id)?.devices||[]).filter(dev=>!id.includes(':') || id.startsWith(media[dev]+':'))
+  const fixed = id=>exits[id]?.gatewayClient || cfg.exitEdits?.[id]?.kind==='ngate'
   const icon = id=>id.startsWith('wifi:')? Wifi : id.startsWith('lan:')? Cable : exits[id]?.type==='vpn'? Shield : Network
   const uses = (kind,id) => kind==='chain'
     ? Object.keys(groups).filter(g=>groups[g].includes(id)).map(g=>names[g])
@@ -102,7 +103,7 @@ export default function Routing({d,cfg,patch,groupsPage}) {
       const e=exits[base(k)]
       if(e.type==='physical')return i!==0
       if(!e.transport)return parts.length!==1
-      return !i || (e.gatewayHost && base(parts[i-1])!==e.transport)
+      return !i || (fixed(k) && base(parts[i-1])!==e.transport)
     })?'Первой должна быть физическая сеть. Проверьте закреплённые транспорты VPN.':''
     const change=next=>set({...edit,parts:next,remove:false})
     function move(i,j){
@@ -117,12 +118,12 @@ export default function Routing({d,cfg,patch,groupsPage}) {
       if(parts.some(p=>base(p)===base(k)) && e.type!=='physical')return 'Повтор создаёт цикл'
       if(parts.length && exits[base(parts[0])].type!=='physical')return 'Этот выход используется отдельно'
       if(e.type==='physical') {
-        if(parts[1] && exits[parts[1]]?.gatewayHost && base(k)!==exits[parts[1]].transport)return 'Закреплён другой транспорт'
+        if(parts[1] && fixed(parts[1]) && base(k)!==exits[parts[1]].transport)return 'Закреплён другой транспорт'
         return ''
       }
       if(!e.transport)return parts.length?'Используется отдельно':''
       if(!parts.length)return 'Сначала выберите физическую сеть'
-      if(e.gatewayHost&&base(parts.at(-1))!==e.transport)return 'Требуется '+names[e.transport]
+      if(fixed(k)&&base(parts.at(-1))!==e.transport)return 'Требуется '+names[e.transport]
       return ''
     }
     function commit(remove=false){
@@ -208,6 +209,7 @@ export default function Routing({d,cfg,patch,groupsPage}) {
   }
   return <>
     {section(groupsPage)}
+    {!groupsPage&&<a className="link" href="#connections">Добавить VPN в разделе «Выходы» ↗</a>}
     {!groupsPage&&<details className="box interfaceSettings">
       <summary>Настроить названия интерфейсов</summary>
       <div className="mp-interfaces">{interfaces.map(id=>{

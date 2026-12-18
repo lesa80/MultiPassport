@@ -22,7 +22,7 @@ Architecture: $arch
 Maintainer: MultiPassport contributors <$contact>
 Section: net
 Priority: optional
-Depends: systemd (>= 249), dbus-user-session, python3 (>= 3.10), iproute2, ca-certificates
+Depends: systemd (>= 249), dbus-user-session, python3 (>= 3.10), iproute2, ca-certificates, curl, openssl
 Recommends: python3-gi, gir1.2-gtk-3.0, libayatana-appindicator3-1, librsvg2-common, xdg-utils
 Description: MultiPassport routing server and local setup wizard
  User service, local management console and optional desktop indicator.
@@ -32,6 +32,10 @@ install -m755 "build/$arch/"{server,mpctl,mpclient} "$lib/"
 install -m644 tray/{indicator.py,controller.py,*.svg} "$lib/tray/"
 install -m644 tray/multipassport-server.svg "$dir/usr/share/icons/hicolor/scalable/apps/"
 install -m644 deploy/{first_run.py,setup_gtk.py,server.example.json} "$lib/"
+install -d "$dir/usr/lib/systemd/system"
+install -m644 deploy/multipassport-update@.{socket,service} "$dir/usr/lib/systemd/system/"
+install -m644 deploy/{release_update.py,release-public.sha256} "$lib/"
+printf '%s\n' "$version" > "$lib/package-version"
 install -m755 deploy/multipassport "$dir/usr/bin/"
 install -m644 deploy/multipassport-panel.{socket,service} "$units/"
 sed 's|%h/.local/share/multipassport/|/usr/lib/multipassport/|' \

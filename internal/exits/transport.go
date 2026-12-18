@@ -36,7 +36,10 @@ func (c Config) Chain(id string) ([]string, error) {
 func (c Config) validateTransports() error {
 	for id, e := range c.Exits {
 		if e.GatewayHost != "" || e.GatewayClient != "" {
-			if c.Exits[e.Transport].Type != "physical" || !filepath.IsAbs(e.GatewayClient) || e.Peer != "" || !gatewayName(e.GatewayHost) {
+			// On a fresh installation NGate may already have a direct socket
+			// without a managed gateway table. Still verify its owner, source and route.
+			native := e.GatewayHost == "" && e.GatewayClient == NGateClient && e.Service == "ngatetun.service" && e.NMConnection == NGateConnection
+			if c.Exits[e.Transport].Type != "physical" || !filepath.IsAbs(e.GatewayClient) || e.Peer != "" || (!native && !gatewayName(e.GatewayHost)) {
 				return fmt.Errorf("%s: для шлюза нужны DNS-имя, путь к клиенту и физический транспорт", id)
 			}
 		}
@@ -156,7 +159,7 @@ func (e Exit) checkUnderlay(ctx context.Context, parents []string, all []Link, c
 	if len(allowed) == 0 {
 		return "", fmt.Errorf("нет подходящего интерфейса транспорта %s", e.Transport)
 	}
-	if e.GatewayHost != "" {
+	if e.GatewayClient != "" {
 		if !connected {
 			return allowed[0], nil
 		}

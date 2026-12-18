@@ -30,7 +30,7 @@ func editTransports(cfg exits.Config, edits map[string]transportEdit) error {
 		if !ok || edit.Transport == "" {
 			return fmt.Errorf("%s — выберите физический выход или VPN", id)
 		}
-		if e.GatewayHost != "" && (edit.Transport != e.Transport || edit.Peer != nil || (edit.WiFiOnly != nil && *edit.WiFiOnly != e.WiFiOnly)) {
+		if e.GatewayClient != "" && (edit.Transport != e.Transport || edit.Peer != nil || (edit.WiFiOnly != nil && *edit.WiFiOnly != e.WiFiOnly)) {
 			return fmt.Errorf("%s — путь до шлюза закреплён системной службой", id)
 		}
 		if edit.Peer != nil {
@@ -98,7 +98,11 @@ func (c *console) preview(ctx context.Context, ch changes) (transportReport, err
 		if err != nil {
 			return transportReport{}, err
 		}
-		if slices.ContainsFunc(chain, func(id string) bool { _, changed := ch.Transports[id]; return changed }) {
+		if slices.ContainsFunc(chain, func(id string) bool {
+			_, changed := ch.Transports[id]
+			_, edited := ch.ExitEdits[id]
+			return changed || edited
+		}) {
 			report.Paths = append(report.Paths, s)
 		}
 	}

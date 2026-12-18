@@ -24,7 +24,7 @@
 .settingsList button+button,.exitLine+.exitLine {border-top:1px solid var(--edge)}
 .settingsList button span,.quiet,.settingsList button svg,.routeList .boxhead {color:var(--muted)}
 .settingsList button:hover,.exitLine:hover {background:#f7faff}
-.exitLine {grid-template-columns:minmax(150px,1fr) minmax(160px,1.28fr) minmax(132px,1fr) 76px 104px}
+.exitLine {grid-template-columns:minmax(150px,1fr) minmax(160px,1.28fr) minmax(132px,1fr) 76px 148px}
 .exitLine .plain{text-align:left;overflow-wrap:anywhere}
 .exitLine .plain:hover b {color:var(--brand)}
 .exitLine .glyph {flex:none}
@@ -48,7 +48,7 @@
 .diagramRoute[data-local] .diagramExit {background:#edf9f4;border-color:#a8d8c8}
 @media(max-width:1150px){
   .exitLine,.routeList .mp-row {gap:10px;padding-inline:14px}
-  .exitLine {grid-template-columns:1fr 1fr 1fr 72px 103px}
+  .exitLine {grid-template-columns:1fr 1fr 1fr 72px 148px}
 }
 @media(max-width:780px){
   .shell article:not(.diagramPage){padding:15px}
@@ -78,3 +78,10 @@
 .shell [data-grid=events] .eventPath .connectionPath {margin:0;flex:none}
 .shell .eventPath {justify-content:flex-start}
 .shell [data-grid=events] td:last-child {text-align:left}
+
+.outletChoice {display:flex;align-items:center;gap:14px;padding:16px;background:white;border:1px solid var(--edge);border-radius:12px;color:inherit;text-align:left;cursor:pointer}
+.outletChoice span {flex:1}
+.outletChoice small {display:block;margin-top:4px;color:var(--muted)}
+.outletChoice svg {color:var(--brand)}
+.outletChoice:enabled:hover {background:#f5f9ff;border-color:#8ab6ed}
+.outletChoice:disabled {cursor:default;opacity:.58}

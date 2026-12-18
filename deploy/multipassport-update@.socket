@@ -1,0 +1,11 @@
+[Unit]
+Description=MultiPassport signed update requests for UID %i
+
+[Socket]
+ListenStream=/run/multipassport-update-%i.sock
+SocketUser=%i
+SocketMode=0600
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

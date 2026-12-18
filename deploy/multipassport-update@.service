@@ -1,0 +1,9 @@
+[Unit]
+Description=Install a signed MultiPassport release for UID %i
+Requires=multipassport-update@%i.socket
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -IB /usr/lib/multipassport/release_update.py serve %i
+UMask=0077
+TimeoutStopSec=15min

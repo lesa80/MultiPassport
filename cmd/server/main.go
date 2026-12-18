@@ -358,6 +358,7 @@ func main() {
 	}
 	healthDone := make(chan struct{})
 	go func() { defer close(healthDone); panel.runHealth(ctx) }()
+	go checkReleases(ctx)
 	go guard.run(ctx, panel.config)
 	go func() {
 		if err := ui.Serve(web); err != nil && err != http.ErrServerClosed {

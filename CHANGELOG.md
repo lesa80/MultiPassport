@@ -1,5 +1,10 @@
 # Changes
 
+## 2.3.0-rc.2 · Server release candidate
+
+- Discover VPN services and manage exits and chains from the admin console. Keep new exits outside active groups until explicitly assigned.
+- Check GitHub Releases automatically and install signed server packages after confirmation from the console or CLI. Back up the profile and attempt package rollback on failed startup checks.
+
 ## 2.3.0 · Clients
 
 - Publish Android build 14 with the permanent release certificate. A pilot installation needs a new pairing when migrating to this key.
