@@ -22,7 +22,7 @@ class DocumentationTests(unittest.TestCase):
             "macclient/build.sh": (0, b"<key>CFBundleVersion</key><string>1</string>"),
             "android/app/build.gradle": (0, b"versionCode 2\nversionName '1.0.0'"),
             "web/package.json": (0, b'{"version":"1.0.0"}'),
-            "README.md": (0, b"server 1.0.0, macOS build 1 and Android pilot 1."),
+            "README.md": (0, b"server 1.0.0, macOS build 1 and Android build 1."),
         }
-        with self.assertRaisesRegex(ValueError, "Android pilot 2"):
+        with self.assertRaisesRegex(ValueError, "Android build 2"):
             check_docs(files)

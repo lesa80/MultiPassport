@@ -4,7 +4,7 @@
 
 MultiPassport routes traffic from a Mac or an Android phone through a Linux server you control. Optionally install VPN software on the server and assign destinations or applications to groups of routes. Clients can also keep selected traffic on the device.
 
-**Status** • Pre-release source tree. The baseline is server 2.3.0, macOS build 33 and Android pilot 13. Both clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. No public signing keys or production VPN profiles are included.
+**Status** • Pre-release source tree. The baseline is server 2.3.0, macOS build 34 and Android build 14. Both clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. No public signing keys or production VPN profiles are included.
 
 ![Server connection map with three exits and seven example destinations](docs/images/console.png)
 
@@ -29,6 +29,10 @@ Open the [server release candidate](https://github.com/lesa80/MultiPassport/rele
 To build from source, create a local DEB on Linux with `make deb`. See the [setup guide](docs/setup.ru.md) for prerequisites, independent verification, first pairing and upgrades. Maintainers can [prepare a draft](docs/server-release.ru.md) separately.
 
 ## Client installers
+
+[macOS 15+ · Apple Silicon · Preview 34](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-34) · [Android 10+ · ARM64 · APK 14](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-14)
+
+The Mac preview includes a detached project signature for the checksum manifest. It has no Apple Developer ID signature or notarization. macOS may block installation. Android uses the permanent release certificate. Before moving from a pilot build, arrange a new invitation and keep another way to access the server.
 
 ![Illustrations of the macOS and Android clients connected to the same server](docs/images/clients.png)
 

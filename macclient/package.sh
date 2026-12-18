@@ -4,6 +4,7 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
 mode=local
+if [[ ${MP_MAC_PREVIEW:-} == 1 ]]; then mode=preview; fi
 sign=()
 if [[ -n ${MP_MAC_INSTALLER_IDENTITY:-} || -n ${MP_MAC_APP_IDENTITY:-} ]]; then
     [[ ${MP_MAC_APP_IDENTITY:-} == 'Developer ID Application: '* &&

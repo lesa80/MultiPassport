@@ -15,6 +15,7 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 func TestReleaseSelection(t *testing.T) {
 	const releases = `[
+        {"tag_name":"macos-v2.3.0-36","prerelease":true,"assets":[{"name":"MultiPassport-2.3.0-36-macOS-arm64-preview.pkg","state":"uploaded","size":200}]},
         {"tag_name":"server-only","assets":[{"name":"server.tar.gz","state":"uploaded","size":128}]},
         {"tag_name":"draft","draft":true,"assets":[{"name":"MultiPassport-2.4.0-92-Android-arm64.apk","state":"uploaded","size":12}]},
         {"tag_name":"../bad","assets":[{"name":"MultiPassport-2.4.0-64-Android-arm64.apk","state":"uploaded","size":12}]},
@@ -31,6 +32,8 @@ func TestReleaseSelection(t *testing.T) {
 		installed    int
 		message, tag string
 	}{
+		{"macos-preview", 34, "сборка 36", "macos-v2.3.0-36"},
+		{"macos-preview", 36, "последняя", ""},
 		{"macos", 33, "сборка 34", "client-2.3.0"},
 		{"android", 9, "сборка 10", "client-2.3.0"},
 		{"android-pilot", 10, "сборка 11", "test"},

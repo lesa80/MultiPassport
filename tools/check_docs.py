@@ -54,8 +54,8 @@ def check_docs(files: dict[str, tuple[int, bytes]]) -> int:
     version = field(r"^\s*versionName +'([^']+)'", android)
     server = json.loads(files["web/package.json"][1])["version"]
     expected = {
-        "README.md": f"server {server}, macOS build {build} and Android pilot {code}.",
-        "android/README.md": f"# MultiPassport для Android · {version}-pilot.{code}\n",
+        "README.md": f"server {server}, macOS build {build} and Android build {code}.",
+        "android/README.md": f"# MultiPassport для Android · {version} · сборка {code}\n",
         "macclient/README.md": f"Apple Silicon, сборка {build}.",
     }
     for path, label in expected.items():
