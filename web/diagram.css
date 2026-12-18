@@ -1,0 +1,200 @@
+article.diagramPage {
+  padding: 0;
+  gap: 0;
+  height: calc(100dvh - 65px);
+  min-height: 410px;
+}
+.diagramPage .heading {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.diagram {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  container: diagram / inline-size;
+  background: white;
+}
+.diagramFull {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+}
+.diagramTools, .diagramActions, .diagramLegend, .diagramLegend button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diagramTools {
+  flex-wrap: wrap;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--edge);
+}
+.diagramTools > :first-child { flex: 1 1 160px; max-width: 360px; }
+.diagramTools > :nth-child(2) { width: 198px; }
+.diagramTools > :nth-child(3) { width: 165px; }
+.diagramActions { margin-left: auto; }
+.diagramScroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: size;
+  background: radial-gradient(#dce5f1 0.85px, transparent 1px) 0 0 / 17px 17px #f6f9fd;
+}
+.diagramCanvas {
+  --gap: clamp(38px, 7cqw, 180px);
+  display: grid;
+  position: relative;
+  min-height: 100%;
+  padding: 16px clamp(16px, 3cqw, 64px);
+  grid-template-columns: clamp(164px, 18%, 246px) minmax(0, 1fr);
+  gap: var(--gap);
+}
+.diagramLinks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #9db9e1;
+  pointer-events: none;
+}
+.diagramLinks .idle, .diagramLinks .unknown { stroke: #a9b8ce; stroke-dasharray: 5 5; }
+.diagramHost {
+  position: sticky;
+  top: max(12px, 50cqh - 90px);
+  align-self: start;
+  display: grid;
+  gap: 6px;
+  background: linear-gradient(140deg,#235ed3,#153c90);
+  box-shadow: 0 5px 16px #154ba425;
+  padding: 16px;
+  color: white;
+  border-radius: 15px;
+  font-size: 13px;
+}
+.diagramHost b { font-size: 16px; overflow-wrap: anywhere; margin-bottom: 4px; }
+.diagramHost span { display: flex; justify-content: space-between; color: #e1edff; }
+.diagramHost strong { color: white; }
+.diagramHost div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding-top: 9px;
+  margin-top: 4px;
+  font-size: 12px;
+  border-top: 1px solid #ffffff38;
+}
+.diagramHost div svg:last-child { margin-left: auto; }
+.diagramBranches, .diagramTargets, .diagramRoute { display: grid; min-width: 0; }
+.diagramBranches { position: relative; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.diagramRoute { grid-template-columns: minmax(185px, 0.7fr) minmax(0, 1.2fr); gap: var(--gap); align-items: center; }
+.diagramTargets { gap: 5px; grid-template-columns: minmax(0, 1fr); }
+.diagramTarget, .diagramExit, .diagramRecord {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+  border-radius: 11px;
+  background: white;
+  border: 1px solid #d7e1f0;
+  padding: 10px 12px;
+  box-shadow: 0 2px 4px #142d4c06;
+}
+.diagramTarget:enabled:hover, .diagramExit:enabled:hover, .diagramRecord:hover {
+  border-color: #78a7ec;
+  box-shadow: 0 2px 8px #154ba413;
+}
+.diagramIcon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #eaf0ff;
+  color: #2e60ba;
+}
+.physical .diagramIcon { background: #dff7f1; color: #107560; }
+.unknown .diagramIcon { background: #fff3dc; color: #aa6212; }
+.diagramWarning { color: #bb3d42; }
+.diagramLabel { min-width: 0; flex: 1; }
+.diagramLabel b, .diagramLabel small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diagramLabel b { font-weight: 600; }
+.diagramCount {
+  border-radius: 8px;
+  min-width: 26px;
+  padding: 3px 6px;
+  text-align: center;
+  background: #edf3fc;
+  color: #23549e;
+  font-weight: 600;
+  font-size: 12px;
+}
+.diagramTarget { font-size: 13px; padding: 5px 11px; gap: 9px; }
+.diagramTarget small { font-size: 12px; }
+.diagramTarget svg, .diagramRecord svg { color: #8095af; }
+.diagramVolume { white-space: nowrap; }
+.diagramDots { display: grid; grid-template-columns: repeat(2,auto); gap: 3px; }
+.diagramDot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.diagramDot.active { background: #0ba17b; }
+.diagramDot.pending { background: #e19022; }
+.diagramDot.error { background: #df464f; }
+.diagramDot.done { background: #8797ae; }
+.diagramMore { justify-self: start; padding: 3px 10px; }
+.diagramIdle { border-left: 2px solid #c7d4e7; padding: 6px 12px; }
+.diagramEmpty { display: grid; justify-items: center; align-content: center; gap: 14px; height: 100%; color: var(--muted); }
+.diagramLegend { flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--edge); }
+.diagramLegend small { margin-left: auto; }
+.diagramLegend button { font-size: 12px; padding: 5px 8px; border-radius: 6px; color: #4b5e78; }
+.diagramLegend button:hover, .diagramLegend [aria-pressed=true] { background: #eaf1fc; color: #104eb5; }
+.diagramRecord .diagramLabel > * { white-space: normal; overflow-wrap: anywhere; }
+@media (min-width: 901px) and (max-width: 1300px) {
+  aside a[href="#diagram"] { padding-inline: 9px; gap: 8px; font-size: 13px; }
+}
+@container diagram (max-width: 920px) {
+  .diagramTools { padding: 10px; gap: 6px; }
+  .diagramTools > :nth-child(3) { width: 138px; }
+  .diagramHost { padding: 12px; }
+  .diagramExit { gap: 6px; padding-inline: 8px; }
+  .diagramVolume, .diagramLegend small { display: none; }
+  .diagramCanvas { --gap: 4.5cqw; }
+}
+@container diagram (max-width: 740px) {
+  .diagramTools > :first-child { max-width: none; flex-basis: 100%; }
+  .diagramTools > :nth-child(3) { flex: 1; }
+  .diagramLegend { gap: 2px; }
+}
+@container diagram (max-width: 640px) {
+  .diagramLinks { display: none; }
+  .diagramCanvas { display: block; padding: 14px; }
+  .diagramHost { position: static; grid-template-columns: auto 1fr; align-items: center; gap: 6px 12px; }
+  .diagramHost span, .diagramHost div { grid-column: 1 / -1; }
+  .diagramBranches { gap: 0; }
+  .diagramRoute, .diagramTargets {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    margin-left: 12px;
+    border-left: 2px solid #b6cce9;
+    padding: 12px 0 0 12px;
+  }
+  .diagramTargets { padding-top: 0; }
+  .diagramLegend { display: grid; grid-template-columns: 1fr 1fr; padding: 6px; }
+  .diagramTools > :nth-child(2) { width: 55%; }
+  .diagramTools > :nth-child(3) { flex: 1 1 40%; }
+  .diagramTools > :nth-child(4) { flex: 1; }
+}
+@media (max-width: 600px) {
+  main:has(.diagramPage) > header > span:not(.tag) { display: none; }
+}

@@ -1,0 +1,1 @@
+Scanner sound disabled. No audio is bundled.

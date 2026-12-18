@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MultiPassport Server
+Name[ru]=MultiPassport — прокси-сервер
+Comment=Show the MultiPassport server indicator
+Comment[ru]=Показать значок управления сервером в трее
+Icon=multipassport-server
+Exec=/usr/bin/systemctl --user start multipassport-tray.service
+Categories=Network;
+Terminal=false
+StartupNotify=false

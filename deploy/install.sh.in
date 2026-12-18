@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Generated for one release. Run as the user who will own the service.
+set -euo pipefail
+umask 077
+readonly base='https://github.com/@REPO@/releases/download/@TAG@'
+readonly version='@DEB_VERSION@'
+readonly name=multipassport-server
+fail() { echo "MultiPassport · $*" >&2; exit 1; }
+
+mode=setup
+check=false
+options=()
+for arg in "$@"; do
+    case "$arg" in
+        --check) check=true ;;
+        --desktop) mode=desktop ;;
+        --headless) options+=(--no-install-recommends) ;;
+        --help) echo 'install.sh [--check] [--desktop | --headless]'; exit 0 ;;
+        *) fail "Неизвестный параметр $arg" ;;
+    esac
+done
+[[ $mode != desktop || ${#options[@]} == 0 ]] || fail 'Выберите один режим установки.'
+[[ -r /etc/os-release ]] || fail 'Нужна Ubuntu или Pop!_OS.'
+# shellcheck source=/dev/null
+. /etc/os-release
+case "${ID:-}" in ubuntu|pop) ;; *) fail 'Поддерживаются Ubuntu и Pop!_OS.' ;; esac
+for tool in curl openssl dpkg dpkg-deb sha256sum; do
+    command -v "$tool" >/dev/null || fail "Установите $tool и повторите запуск."
+done
+dpkg --compare-versions "${VERSION_ID:-0}" ge 22.04 || fail 'Нужна версия 22.04 или новее.'
+arch=$(dpkg --print-architecture)
+case "$arch" in amd64|arm64) ;; *) fail "Архитектура $arch не поддерживается." ;; esac
+file="@ASSET_PREFIX@_${arch}.deb"
+if ! "$check"; then
+    (( EUID != 0 )) || fail 'Запустите команду без sudo под обычным пользователем.'
+    [[ -n ${XDG_RUNTIME_DIR:-} ]] && systemctl --user show-environment >/dev/null 2>&1 ||
+        fail 'Войдите в пользовательский сеанс systemd и повторите установку.'
+    if [[ $mode == desktop && -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+        fail 'Для графического мастера откройте терминал на рабочем столе.'
+    fi
+    current=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$name" 2>/dev/null || true)
+    if [[ $current == "installed $version" ]]; then
+        if [[ -f "$HOME/.config/multipassport2/listener.env" ]]; then
+            echo "MultiPassport $version уже настроен. Состояние службы — multipassport status."
+            exit 0
+        fi
+        exec /usr/bin/multipassport "$mode"
+    fi
+    [[ -z $current || $current == config-files\ * ]] ||
+        fail 'Пакет уже установлен. Используйте инструкцию по обновлению, текущая служба не изменена.'
+    for path in "$HOME/.config/multipassport2" "$HOME/.local/share/multipassport/bin/server" \
+        "$HOME/.config/systemd/user/"{multipassport2.service,multipassport2.service.d,multipassport-tray.service,multipassport-panel.socket,multipassport-panel.service}; do
+        [[ ! -e $path && ! -L $path ]] || fail "Найдена существующая установка ($path). Изменений нет."
+    done
+    command -v sudo >/dev/null || fail 'Для установки пакета требуется sudo.'
+fi
+
+tmp=$(mktemp -d /tmp/multipassport.XXXXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+download() {
+    curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --connect-timeout 15 --max-time 300 --retry 2 --max-filesize "$2" \
+        --output "$tmp/$1" "$base/$1"
+}
+
+echo "MultiPassport @TAG@ · $arch · проверка подписи и пакета"
+cat > "$tmp/key.pem" <<'KEY'
+@PUBLIC_KEY@
+KEY
+download SHA256SUMS 16384
+download SHA256SUMS.sig 4096
+openssl dgst -sha256 -verify "$tmp/key.pem" -signature "$tmp/SHA256SUMS.sig" "$tmp/SHA256SUMS" >/dev/null ||
+    fail 'Подпись выпуска не прошла проверку.'
+digest=$(awk -v file="$file" 'NF==2 && $2==file {print $1}' "$tmp/SHA256SUMS")
+[[ $digest =~ ^[0-9a-f]{64}$ ]] || fail 'В манифесте нет однозначной суммы для этого пакета.'
+download "$file" 134217728
+(cd "$tmp" && printf '%s  %s\n' "$digest" "$file" | sha256sum --check --status) ||
+    fail 'Контрольная сумма DEB не совпала.'
+[[ $(dpkg-deb -f "$tmp/$file" Package) == "$name" &&
+   $(dpkg-deb -f "$tmp/$file" Version) == "$version" &&
+   $(dpkg-deb -f "$tmp/$file" Architecture) == "$arch" ]] || fail 'Получен другой пакет, версия или архитектура.'
+echo "Проверено · $file"
+if "$check"; then exit 0; fi
+# The verified package is public. Allow apt's unprivileged reader to reach only that file.
+chmod 0644 "$tmp/$file"
+chmod 0711 "$tmp"
+sudo apt-get install -y --no-remove "${options[@]}" "$tmp/$file"
+/usr/bin/multipassport "$mode"

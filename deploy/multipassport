@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 -IB /usr/lib/multipassport/first_run.py "$@"

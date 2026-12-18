@@ -1,0 +1,65 @@
+.clientBar,
+.clientTitle,
+.clientDetails .link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.clientBar {
+  justify-content: space-between;
+}
+.clientTitle svg {
+  color: var(--brand);
+}
+.clientDetails section {
+  padding: 18px 0;
+  border-top: 1px solid var(--edge);
+}
+.clientDetails dl {
+  display: grid;
+  grid-template-columns: minmax(118px, auto) 1fr;
+  gap: 10px 16px;
+  margin: 16px 0;
+}
+.clientDetails dt {
+  color: var(--muted);
+}
+.clientDetails dd {
+  text-align: right;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.clientDetails .link {
+  text-align: left;
+}
+.clientDetails h2 {
+  font-size: 15px;
+}
+.clientDetails .link:hover {
+  text-decoration: underline;
+}
+.clientDetails .runtimeChecks {
+  margin-top: 18px;
+}
+.clientDetails .runtimeResult {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.clientDetails .runtimeResult strong {
+  font-weight: 600;
+}
+@media (max-width: 450px) {
+  .clientDetails dl { grid-template-columns: 1fr; gap: 4px; }
+  .clientDetails dd { text-align: left; margin-bottom: 8px; }
+}
+
+.server-addresses {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  background: var(--mantine-color-default-hover);
+  border-radius: var(--mantine-radius-md);
+}

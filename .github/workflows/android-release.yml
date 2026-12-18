@@ -1,0 +1,106 @@
+name: Sign Android APK
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require a protected tag matching versionName and versionCode
+        run: |
+          . android/release-info.sh
+          require_android_tag
+
+  checks:
+    needs: tag
+    uses: ./.github/workflows/checks.yml
+    with:
+      prepare_android: true
+
+  sign:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: android-release
+    env:
+      MP_ANDROID_UNSIGNED_SHA256: ${{ needs.checks.outputs.android_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /android/app/build.gradle
+            /android/check-signing-input.sh
+            /android/release-cert.sha256
+            /android/release-info.sh
+            /android/sign-release.sh
+            /android/verify-apk.sh
+            /tools/check_client.py
+            /tools/notices.py
+            /licenses/
+            /LICENSE
+            /BRANDING.md
+            /go.mod
+            /android/mobile/go.mod
+            /macclient/capture/go.mod
+            /web/package-lock.json
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Prepare verification tools and require a specific artifact
+        env:
+          ARTIFACT_ID: ${{ needs.checks.outputs.android_artifact_id }}
+        run: |
+          [[ $ARTIFACT_ID =~ ^[1-9][0-9]*$ ]]
+          sdkmanager "build-tools;35.0.0"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.checks.outputs.android_artifact_id }}
+          merge-multiple: true
+          path: build/unsigned
+      - name: Verify the tag, commit, digest and unsigned release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash android/check-signing-input.sh
+      - name: Sign with the encrypted PKCS12 and verify the pinned certificate
+        env:
+          MP_ANDROID_KEYSTORE_BASE64: ${{ secrets.MP_ANDROID_KEYSTORE_BASE64 }}
+          MP_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MP_ANDROID_KEYSTORE_PASSWORD }}
+        run: exec bash android/sign-release.sh
+      - name: Recheck tag and final APK before transfer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash android/check-signing-input.sh
+          . android/release-info.sh
+          bash android/verify-apk.sh release "build/android-release/$release_asset"
+          cd build/android-release
+          sha256sum --strict -c SHA256SUMS
+          sed 's/^/    /' SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          echo "APK=$release_asset" >> "$GITHUB_ENV"
+      - name: Retain signed APK and checksum for manual review only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-${{ github.ref_name }}-${{ github.run_attempt }}
+          path: |
+            build/android-release/${{ env.APK }}
+            build/android-release/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

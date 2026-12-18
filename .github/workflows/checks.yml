@@ -1,0 +1,142 @@
+name: Checks
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['v*']
+  pull_request:
+  workflow_call:
+    inputs:
+      prepare_android:
+        type: boolean
+        default: false
+    outputs:
+      android_artifact_id:
+        value: ${{ jobs.android.outputs.artifact_id }}
+      android_sha256:
+        value: ${{ jobs.android.outputs.sha256 }}
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+        with:
+          persist-credentials: false
+      - run: make check-source
+      - name: Scan source files for secrets
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
+            dir --redact --no-banner /src
+  linux:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6
+        with:
+          node-version: 22
+      - run: make check
+      - run: ./deploy/test_install.sh
+      - run: ./deploy/test_release.sh
+      - name: Build and inspect local installer
+        run: |
+          make deb
+          dpkg-deb --info build/deb/*.deb
+          dpkg-deb --extract build/deb/*.deb build/inspect
+          cmp build/bin/NOTICES.txt build/inspect/usr/share/doc/multipassport-server/NOTICES.txt
+          build/inspect/usr/lib/multipassport/server -check -config build/inspect/usr/lib/multipassport/server.example.json
+      - name: Verify server distribution notices
+        run: |
+          ./build-update.sh
+          tar -xOf build/remote-update.tar.gz NOTICES.txt | cmp - build/bin/NOTICES.txt
+      - name: Isolated browser tests
+        working-directory: web
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          for name in android diagnostic diagram invitation navigation path queue ssh-return; do
+            node "$name-smoke.mjs"
+          done
+  macos:
+    needs: source
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: macclient/capture/go.sum
+      - run: make test-macos package-macos
+  android:
+    needs: source
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.unsigned.outputs.sha256 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: make test-mobile
+      - name: Prepare Android tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
+          gomobile init
+      - run: make package-android
+      - name: Verify the production APK and rehearse signing with a disposable key
+        id: unsigned
+        run: |
+          cd android
+          ./gradlew :app:lintRelease :app:assembleRelease
+          cd ..
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          bash android/verify-apk.sh unsigned "$apk"
+          bash android/test-signing.sh
+          digest=$(sha256sum "$apk" | cut -d' ' -f1)
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+          if [[ "$PREPARE_ANDROID" == true ]]; then
+            . android/release-info.sh
+            require_android_tag
+            {
+              printf '### %s · %s\n\n' "$release_tag" "$GITHUB_SHA"
+              printf 'Unsigned APK SHA-256 · %s\n\n' "$digest"
+              printf 'Expected signer SHA-256 · %s\n' "$release_pin"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          PREPARE_ANDROID: ${{ inputs.prepare_android }}
+      - name: Transfer only the unsigned APK from this build
+        if: inputs.prepare_android
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-android-${{ github.run_attempt }}
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

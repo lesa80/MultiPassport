@@ -1,0 +1,22 @@
+{
+  "listen": "192.168.1.10:18784",
+  "source": "192.168.1.11",
+  "device": "Example Mac",
+  "grants": [
+    {
+      "address": "example.org:443",
+      "rule": "Физическая сеть",
+      "via": "default"
+    },
+    {
+      "address": "mail.corp.example.org:443",
+      "rule": "Корпоративная почта",
+      "via": "ngate",
+      "private": true
+    }
+  ],
+  "checks": [
+    "example.org:443"
+  ],
+  "publicTCP": "default"
+}

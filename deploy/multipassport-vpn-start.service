@@ -1,0 +1,13 @@
+[Unit]
+Description=Connect MultiPassport desktop VPNs at login
+PartOf=graphical-session.target
+After=multipassport2.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -Bu %h/.local/share/multipassport/tray/vpn_start.py
+RemainAfterExit=yes
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=MultiPassport VPN peer route control
+
+[Socket]
+ListenStream=/run/multipassport-peer.sock
+SocketMode=0660
+SocketGroup=@GROUP@
+MaxConnections=1
+Accept=yes
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

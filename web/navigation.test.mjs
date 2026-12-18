@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {diagram,states} from './diagram.mjs'
+import {trafficRows,findRule,reservePath,changeList} from './navigation.mjs'
+
+const d={clients:[{id:'a',label:'Phone'}],exits:[],config:{exits:{},routing:{names:{}}},history:{events:[
+  {source:'a',target:'one.example:443',exit:'@device'},
+  {target:'two.example:80',exit:'direct',via:'first',group:'second',externalIP:'192.0.2.3',end:42},
+  {target:'three.example:443',status:403,end:12},
+  {target:'pending.example:443'},
+]}}
+test('list and diagram select identical traffic across state, source and exit filters',()=>{
+  for(const status of Object.keys(states))for(const search of ['','phone','example','192.0.2.3'])for(const outlet of ['','direct','@device']){
+    const filter={status,search,outlet}
+    assert.equal(trafficRows(d,filter).length,diagram(d,filter).total.count)
+  }
+})
+test('rule links require an unambiguous matching condition and scope',()=>{
+  const rule={match:'*.example.org',name:'Mail',device:'a',protocol:'tcp',port:443}
+  const e={condition:'*.example.org:443',rule:'Mail',source:'a',network:'tcp4'}
+  assert.equal(findRule(e,[rule]),rule)
+  for(const overrides of [{protocol:'udp'},{device:'b'},{name:'old'},{port:53},{disabled:true},{appMatch:{kind:'application',id:'app'}}]){
+    assert.equal(findRule(e,[{...rule,...overrides}]),undefined)
+  }
+  assert.equal(findRule(e,[rule,{...rule,device:''}]),undefined)
+  assert.equal(findRule({...e,condition:''},[rule]),undefined)
+})
+test('reserve is determined by current transport and not just the group order',()=>{
+  const config={groups:{vpn:['main','other']},routing:{names:{lan:'LAN',a:'A',b:'B'},failover:'vpn',chains:{main:['lan','a'],other:['lan','b','a']}},exits:{a:{transport:'b'}}}
+  assert.equal(reservePath({config}).path,'LAN → B → A')
+  config.exits.a.transport='lan'
+  assert.equal(reservePath({config}).reserve,false)
+  assert.equal(reservePath({config}).path,'LAN → A')
+})
+test('review lists deleted rules and changed control sites, ignores revision',()=>{
+  const cfg={rules:[{match:'host.example'}],routing:{names:{lan:'LAN'},chains:{}},groups:{},exits:{lan:{probe:'old'}}}
+  assert.deepEqual(changeList(cfg,{...cfg,revision:'new'}),{count:0,details:[]})
+  const result=changeList(cfg,{...cfg,rules:[],exits:{lan:{probe:'new'}}})
+  assert.equal(result.count,2)
+  assert.match(result.details.join(' '),/LAN.*new.*Удалить.*host.example/)
+})

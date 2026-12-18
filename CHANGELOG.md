@@ -1,0 +1,41 @@
+# Changes
+
+## 2.3.0-rc.1 · Server release candidate
+
+- Package the Linux server for Ubuntu and Pop!_OS on amd64 and arm64. The initial setup works with a physical interface alone. The server release contains no client binaries.
+- Add dependency advisory checks, update automation and illustrated setup guides. Keep local signing as the default.
+
+### Source tree and client work
+
+- Add manual Android signing for protected, version-specific tags. Pin the Android certificate, verify the signed APK and rehearse locally with a disposable PKCS#12.
+
+- Pin the server release key and separate signing with encrypted PKCS#8 on protected tags from draft creation. Verify the same build and signature offline.
+
+- Android pilot 13 waits briefly for VPN routing before checking DNS. It retries transient DNS failures on the same TUN and keeps the interface when the HTTPS check fails. Persistent local DNS failures still trigger recovery.
+
+- Android pilot 12 reports the interface of the attached TUN descriptor. Refresh the Android link name on every report when descriptor lookup is unavailable. A change of name alone no longer triggers tunnel replacement.
+
+- Android pilot 11 supports opt-in always-on VPN. Android can start the tunnel directly after an APK update, including when the package replacement broadcast is skipped. In this mode the main button and notification open the system VPN settings.
+
+- Normalize macOS app permissions in the PKG and the system installer, including when built under umask 077.
+- Show the installed version and build in macOS 33 and Android pilot 10. Check GitHub Releases on demand when a repository is configured. No automatic installation.
+- Report the Android version code from the installed package. Resume requested VPN sessions on package replacement or when the app reopens if Android skipped the broadcast.
+
+- Add macOS build 32 with a checked PKG for Apple Silicon targeting macOS 15. Add Android pilot 9 and a separate release signing path. Exclude device state from transfer and check native 16 KiB alignment and embedded build paths.
+
+- Add a version-pinned server installer with desktop, SSH and verification-only modes. Prepare signed release manifests and GitHub drafts for amd64 and arm64 DEBs.
+
+- Open the server panel on the live diagram and separate device, routing and monitoring tasks.
+- Separate project artwork from MIT code and verify notices in the server, macOS app and Android APK.
+
+- Added server switching on macOS and Android with separate credentials and group preferences. Administrators can set the server name and external endpoint for paired devices.
+- Added on-device import of QR invitations from photos and screenshots alongside camera scanning on macOS and Android.
+- Added a physical-network-only default and separate examples for VPN routing and labels.
+- Added a first-install check for unprivileged Linux accounts. Existing installations are left intact.
+- Parameterized SSH maintenance and remote host checks. See [maintenance](docs/maintenance.md).
+- Included macOS recovery changes and the Android pilot, with checks after wake and network changes.
+- Separated offline web tests from tests that require a configured SSH target.
+- Added build checks for Linux, macOS and Android.
+- Fixed remote update checks for a fresh server with no rules. The updater now compares paired device IDs, roles and access settings across restarts.
+
+See the [current source baseline](README.md) for client build numbers. These changes have not been tagged for release.

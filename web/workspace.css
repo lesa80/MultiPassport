@@ -1,0 +1,80 @@
+/* One main work area per section. */
+.shell {--muted:#586a82; --edge:#dce4ee}
+.shell aside {overflow:auto}
+.shell aside a {min-height:39px;flex:none}
+.shell header b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.shell header {gap:12px}
+.shell h1 {font-size:25px}
+.shell article:not(.diagramPage) {padding:24px 28px;gap:16px}
+.shell .box {border-radius:11px;box-shadow:none}
+.box>.mpGrid:first-child>.gridBar {border-top:none}
+.gridBar .scopePicker {max-width:185px}
+.gridBar .exitFilter {max-width:140px}
+.gridBar .shortcut {background:#fff;border:1px solid var(--edge);border-radius:7px;padding:6px 10px;font-size:13px}
+.gridBar .shortcut[aria-pressed=true],.shortcut:hover {background:#edf5ff;color:#1555ae;border-color:#9fc9fc}
+.gridBar>.mantine-Button-root:last-of-type {flex-shrink:0}
+.eventPath {display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.eventPath>span:last-child {min-width:0}
+.eventPath .link {display:inline;text-align:left;overflow-wrap:anywhere;white-space:normal;text-decoration:none}
+.eventPath .link:hover {text-decoration:underline}
+.shell .defaultQueue {padding:11px 16px;background:#f9fbfe;border-bottom:0;font-size:13px}
+.shell .defaultSteps span {font-size:12px;padding:3px 6px;overflow-wrap:anywhere}
+.settingsList button,.exitLine,.routeList .mp-row {display:grid;align-items:center;gap:16px;width:100%;padding:16px 20px;text-align:left;overflow-wrap:anywhere}
+.settingsList button {grid-template-columns:minmax(160px,1fr) 2fr auto}
+.settingsList button+button,.exitLine+.exitLine {border-top:1px solid var(--edge)}
+.settingsList button span,.quiet,.settingsList button svg,.routeList .boxhead {color:var(--muted)}
+.settingsList button:hover,.exitLine:hover {background:#f7faff}
+.exitLine {grid-template-columns:minmax(150px,1fr) minmax(160px,1.28fr) minmax(132px,1fr) 76px 104px}
+.exitLine .plain{text-align:left;overflow-wrap:anywhere}
+.exitLine .plain:hover b {color:var(--brand)}
+.exitLine .glyph {flex:none}
+.listHead,.listHead:hover {font-size:13px;color:#52647d;background:#f7f9fc;font-weight:550;padding-block:10px}
+.checkOK {color:#08745b}
+.routeList .mp-row {grid-template-columns:minmax(140px,1fr) 2fr 1fr}
+.routeList .mp-row-title {margin:0;justify-content:start}
+.routeList .mp-row small {margin:0}
+.routeList .boxhead {flex-wrap:wrap;gap:8px;font-size:13px}
+.routeList .mp-chip {overflow-wrap:anywhere;white-space:normal}
+.interfaceSettings summary,.mantine-Drawer-body summary,.mantine-Modal-body summary {cursor:pointer;padding:10px 0;color:#1d5caa;font-weight:550}
+.interfaceSettings summary {padding:14px 20px}
+.dangerZone {border-top:1px solid var(--edge);margin-top:20px;padding-top:16px}
+.healthEvent {padding:10px 0;border-bottom:1px solid var(--edge)}
+.routeReason {display:grid;gap:8px;padding:14px;background:#f5f8fd;border-radius:8px}
+.shell .quick .probeForm {display:grid;align-items:end;gap:14px;grid-template-columns:minmax(150px,1.4fr) minmax(170px,1fr) auto}
+.quick .probeForm .answer {grid-column:1/-1}
+.draftBar {display:flex;align-items:center;gap:12px;padding:8px 28px;background:#edf5ff;border-bottom:1px solid #bed9fa;position:sticky;top:0;z-index:6}
+.draftBar b {margin-right:auto}
+.draftBar + article.diagramPage {height:calc(100dvh - 112px)}
+.diagramRoute[data-local] .diagramExit {background:#edf9f4;border-color:#a8d8c8}
+@media(max-width:1150px){
+  .exitLine,.routeList .mp-row {gap:10px;padding-inline:14px}
+  .exitLine {grid-template-columns:1fr 1fr 1fr 72px 103px}
+}
+@media(max-width:780px){
+  .shell article:not(.diagramPage){padding:15px}
+  .exitLine,.settingsList button,.routeList .mp-row,.shell .quick .probeForm {grid-template-columns:minmax(0,1fr)}
+  .listHead {display:none}
+  .exitLine .mantine-Button-root {justify-self:start}
+  .settingsList button {grid-template-columns:1fr auto}
+  .settingsList button span {grid-area:2/1}
+  .settingsList button svg {grid-area:1/2}
+  .draftBar {flex-wrap:wrap;padding:7px 12px;gap:6px}
+  .shell article .heading {flex-wrap:wrap;gap:12px}
+}
+.shell aside {background:#f7f9fc;color:var(--ink);border-right:1px solid var(--edge)}
+.shell .brand {color:var(--ink)}
+.shell .group,.shell .version {color:var(--muted)}
+.shell .version {border-top:1px solid var(--edge)}
+.shell aside a {color:#344760;gap:8px;padding-inline:8px;font-size:13.5px}
+.shell aside a:hover {background:#edf2fa;color:#15345e}
+.shell aside a.current {color:#195ab9;background:#e2eeff;font-weight:650}
+.shell [data-grid=rules] .gridSearch {flex-basis:130px}
+.shell .gridBar .gridSearch input {padding-right:8px}
+.shell .gridBar .gridSelect {font-size:12.5px}
+.shell .gridBar .scopePicker {max-width:160px}
+.shell .gridBar small {margin-left:auto}
+.shell .gridBar .mantine-Button-root {padding-inline:10px}
+.shell .box>.gridTags:first-child {padding:10px 16px}
+.shell [data-grid=events] .eventPath .connectionPath {margin:0;flex:none}
+.shell .eventPath {justify-content:flex-start}
+.shell [data-grid=events] td:last-child {text-align:left}

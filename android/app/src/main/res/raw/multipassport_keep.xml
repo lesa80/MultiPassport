@@ -1,0 +1,2 @@
+<!-- Keep the silent replacement for ZXing audio, including in optimized builds. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/zxing_beep" />

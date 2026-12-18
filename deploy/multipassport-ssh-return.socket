@@ -1,0 +1,8 @@
+[Unit]
+Description=MultiPassport local SSH return settings
+
+[Socket]
+ListenStream=/run/multipassport-ssh-return.sock
+SocketMode=0600
+SocketUser=@USER@
+RemoveOnStop=yes

@@ -1,0 +1,73 @@
+plugins {
+    id 'com.android.application' version '8.9.2'
+    id 'org.jetbrains.kotlin.android' version '2.1.20'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.1.20'
+}
+android {
+    namespace 'local.multipassport.android'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'local.multipassport.android'
+        minSdk 29
+        targetSdk 35
+        ndk { abiFilters 'arm64-v8a' }
+        versionCode 13
+        versionName '2.3.0'
+    }
+    buildTypes {
+        pilot {
+            initWith release
+            versionNameSuffix "-pilot.${android.defaultConfig.versionCode}"
+            signingConfig signingConfigs.debug
+            debuggable false
+            matchingFallbacks = ['release']
+        }
+    }
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+dependencies {
+    implementation files('libs/mobile.aar')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.compose.material3:material3-android:1.3.2'
+    implementation 'androidx.compose.ui:ui-android:1.8.0'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Generate offline, including the Go stack in mobile.aar. Never write into src/.
+def noticeDir = layout.buildDirectory.dir('generated/multipassportAssets')
+def noticeFile = noticeDir.map { it.file('NOTICES.txt') }
+def repo = rootProject.projectDir.parentFile
+def notices = tasks.register('prepareNotices', Exec) {
+    workingDir repo
+    commandLine 'python3', 'tools/notices.py', 'Android', '--output', noticeFile.get().asFile
+    outputs.file noticeFile
+    outputs.upToDateWhen { false }
+}
+android.sourceSets.main.assets.srcDir(noticeDir)
+tasks.named('preBuild').configure { dependsOn notices }
+
+['pilot', 'release'].each { variant ->
+    def check = tasks.register("check${variant.capitalize()}Licenses") {
+        doLast {
+            def inventory = new groovy.json.JsonSlurper().parse(new File(repo, 'licenses/inventory.json'))
+            def found = [:]
+            configurations.getByName("${variant}RuntimeClasspath").resolvedConfiguration.resolvedArtifacts.each { artifact ->
+                def hash = java.security.MessageDigest.getInstance('SHA-256').digest(artifact.file.bytes).encodeHex().toString()
+                def name = artifact.moduleVersion.id.toString()
+                if (inventory.android[name] != hash) throw new GradleException("Review dependency: $name")
+                found[name] = hash
+            }
+            if (found != inventory.android) throw new GradleException('Review removed Android dependencies')
+        }
+    }
+    tasks.matching { it.name == "pre${variant.capitalize()}Build" }.configureEach { dependsOn check }
+}

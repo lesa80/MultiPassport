@@ -1,0 +1,9 @@
+[Unit]
+Description=MultiPassport local console bridge
+BindsTo=multipassport-panel.socket
+After=multipassport-panel.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd %t/multipassport2/web.sock
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET

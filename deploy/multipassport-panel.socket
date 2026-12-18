@@ -1,0 +1,6 @@
+[Unit]
+Description=MultiPassport local console listener
+PartOf=multipassport-tray.service multipassport2.service
+
+[Socket]
+ListenStream=127.0.0.1:18782

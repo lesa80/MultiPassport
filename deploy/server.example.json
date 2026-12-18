@@ -1,0 +1,7 @@
+{
+  "timeoutSeconds": 6,
+  "exits": {
+    "direct": {"type": "physical", "probe": "https://example.org/"}
+  },
+  "groups": {"default": ["direct"]}
+}

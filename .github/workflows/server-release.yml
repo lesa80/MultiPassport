@@ -1,0 +1,157 @@
+name: Server release draft
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: server-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require an existing version tag matching the source
+        run: |
+          test "$GITHUB_REF_TYPE" = tag
+          test "$GITHUB_REF_PROTECTED" = true
+          python3 tools/release.py version "$GITHUB_REF_NAME"
+
+  checks:
+    needs: tag
+    uses: ./.github/workflows/checks.yml
+
+  build:
+    needs: checks
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      manifest: ${{ steps.bundle.outputs.manifest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Build both packages and render the installation command
+        env:
+          MP_RELEASE_CONTACT: ${{ vars.MP_RELEASE_CONTACT }}
+          PUBLIC_PEM: ${{ vars.MP_RELEASE_PUBLIC_KEY }}
+        run: |
+          test -n "$MP_RELEASE_CONTACT"
+          test -n "$PUBLIC_PEM"
+          printf '%s\n' "$PUBLIC_PEM" > "$RUNNER_TEMP/public.pem"
+          make release TAG="$GITHUB_REF_NAME" REPO="$GITHUB_REPOSITORY" PUBLIC_KEY="$RUNNER_TEMP/public.pem"
+          bash -n build/release/install.sh
+          for package in build/release/*.deb; do
+            dpkg-deb --info "$package"
+            dir=$(mktemp -d)
+            dpkg-deb -x "$package" "$dir"
+            cmp build/bin/NOTICES.txt "$dir/usr/share/doc/multipassport-server/NOTICES.txt"
+            python3 tools/notices.py Linux --verify "$dir/usr/lib/multipassport/server"
+          done
+      - name: Bind the release to the reviewed key and record the build digest
+        id: bundle
+        run: |
+          cd build/release
+          printf '%s  release-public.pem\n' "$(cat ../../deploy/release-public.sha256)" | sha256sum --strict -c -
+          sha256sum --strict -c SHA256SUMS
+          digest=$(sha256sum SHA256SUMS | cut -d' ' -f1)
+          echo "manifest=$digest" >> "$GITHUB_OUTPUT"
+          {
+            printf '### %s · %s\n\n' "$GITHUB_REF_NAME" "$GITHUB_SHA"
+            printf 'SHA256SUMS · %s\n\n' "$digest"
+            sed 's/^/    /' SHA256SUMS
+          } >> "$GITHUB_STEP_SUMMARY"
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-server-${{ github.run_attempt }}
+          path: build/release/
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    if: vars.MP_SERVER_ACTIONS_SIGNING == 'enabled'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: server-release
+    permissions:
+      contents: read
+    outputs:
+      signature: ${{ steps.sign.outputs.signature }}
+    env:
+      MP_MANIFEST_SHA256: ${{ needs.build.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /deploy/sign-release.sh
+            /deploy/install.sh.in
+            /deploy/release-public.sha256
+            /deploy/verify-release.sh
+            /tools/release.py
+            /web/package.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
+          path: build/release
+      - name: Check protected tag, build digest, public key and all files before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/verify-release.sh
+      - name: Sign the manifest with encrypted PKCS#8
+        env:
+          MP_RELEASE_PRIVATE_KEY: ${{ secrets.MP_RELEASE_PRIVATE_KEY }}
+          MP_RELEASE_KEY_PASSPHRASE: ${{ secrets.MP_RELEASE_KEY_PASSPHRASE }}
+        run: exec bash deploy/sign-release.sh build/release --ci
+      - name: Pass only the detached signature to the draft job
+        id: sign
+        run: |
+          echo "signature=$(base64 -w0 build/release/SHA256SUMS.sig)" >> "$GITHUB_OUTPUT"
+
+  draft:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /deploy/draft-release.sh
+            /deploy/install.sh.in
+            /deploy/release-public.sha256
+            /deploy/verify-release.sh
+            /tools/release.py
+            /web/package.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
+          path: build/release
+      - name: Recheck tag and signature, then create a new unpublished draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MP_MANIFEST_SHA256: ${{ needs.build.outputs.manifest }}
+          MP_SIGNATURE_BASE64: ${{ needs.sign.outputs.signature }}
+        run: bash deploy/draft-release.sh

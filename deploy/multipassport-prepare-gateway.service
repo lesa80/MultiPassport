@@ -1,0 +1,12 @@
+[Unit]
+Description=Start MultiPassport NGate gateway and verify direct routes
+ConditionPathExists=/etc/systemd/system/multipassport-gateway.service
+
+[Service]
+# Wait for the gateway service and network, not a full DNS refresh cycle.
+# Type=exec lets the proxy start while ExecStart verifies the route table.
+Type=exec
+TimeoutStartSec=180
+ExecStartPre=/usr/bin/python3 -B %h/.local/share/multipassport/tray/controller.py --ensure-gateway
+ExecStartPre=-/usr/bin/nm-online -q -t 10
+ExecStart=/usr/bin/python3 -B %h/.local/share/multipassport/tray/controller.py --verify-gateway

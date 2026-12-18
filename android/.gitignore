@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+local.properties
+app/libs/*.aar
+app/libs/*-sources.jar
+*.apk
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+key.properties
+keystore.properties
+signing.properties

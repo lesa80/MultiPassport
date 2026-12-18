@@ -1,0 +1,24 @@
+[Unit]
+Description=MultiPassport direct VPN gateway routes
+After=NetworkManager.service
+
+[Service]
+ExecStart=/usr/local/libexec/multipassport-gateway -config /etc/multipassport2/gateway.json -exit ngate -apply
+DynamicUser=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK AF_INET6
+RestrictSUIDSGID=yes
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1160 @@
+import notices from '../build/bin/NOTICES.txt'
+import serverIcon from '../tray/multipassport-server.svg'
+import SSHReturn from './SSHReturn.jsx'
+import { version } from './package.json'
+import Clients, {roles} from './Clients'
+import React, { useState, useEffect, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  MantineProvider,
+  createTheme,
+  Button,
+  ActionIcon,
+  TextInput,
+  Select,
+  NumberInput,
+  SegmentedControl,
+
+  Drawer,
+  Modal,
+  Alert,
+  Loader,
+  Tooltip,
+  PasswordInput,
+} from '@mantine/core'
+import {
+
+  Waypoints,
+  Network,
+  Route,
+  SlidersHorizontal,
+  Monitor,
+  Activity,
+  Stethoscope,
+  Settings,
+  Server,
+  RefreshCw, FilterX,
+  ChevronRight,
+  ShieldCheck,
+  Globe,
+  ArrowRight,
+  Play,
+  Menu,
+  Power,
+  Layers,
+  History,
+} from 'lucide-react'
+import '@mantine/core/styles.css'
+import './app.css'
+import { trafficRows, findRule, changeList, reservePath } from './navigation.mjs'
+import {states,missingExit} from './diagram.mjs'
+import Diagram from './Diagram.jsx'
+import Grid, { GridSession } from './Grid.jsx'
+import { deviceMedium, eventPath, fromDevice } from './ConnectionPath.jsx'
+import { ruleRows, ruleTitle } from './conditions.mjs'
+import { androidIdentity, publisher, appKey, matchesIdentity, processName as appOf, signedChoice } from './appRules.mjs'
+import Rules, {GroupOrderReview, ruleOrderText} from './Rules.jsx'
+import Routing from './Routing.jsx'
+import './workspace.css'
+import {HealthSettings, HealthReview, healthLabel} from './Health.jsx'
+document.querySelector('link[rel="icon"]')?.setAttribute('href', serverIcon)
+
+const theme = createTheme({
+  primaryColor: 'blue',
+  primaryShade: 7,
+  defaultRadius: 'md',
+  fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif',
+  components: {
+    Button: { defaultProps: { radius: 8 } },
+    Select: { defaultProps: { allowDeselect: false, checkIconPosition: 'right' } },
+  },
+})
+function Licenses() {
+  const [open,setOpen] = useState(false)
+  return <>
+    <Button variant="subtle" color="gray" size="compact-xs" onClick={()=>setOpen(true)}>Лицензии</Button>
+    <Modal opened={open} onClose={()=>setOpen(false)} title="Лицензии MultiPassport" size="lg">
+      <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:13,maxHeight:'65vh',overflowY:'auto'}} tabIndex={0}>{notices}</pre>
+    </Modal>
+  </>
+}
+
+const navSections = {diagram:'Сервер',rules:'Маршрутизация',log:'Мониторинг'}
+const nav = [
+  ['diagram', 'Схема подключений', Waypoints],
+  ['connections', 'Выходы', Network],
+  ['clients', 'Устройства', Monitor],
+  ['rules', 'Правила', SlidersHorizontal],
+  ['groups', 'Группы', Layers],
+  ['chains', 'Цепочки', Route],
+  ['log', 'Соединения', Activity],
+  ['tests', 'Диагностика', Stethoscope],
+  ['settings', 'Настройки', Settings],
+]
+function pageFromHash() {
+  const id = location.hash.slice(1).split('/')[0]
+  if (id === 'overview') return 'connections'
+  if (id === 'routes') return 'groups'
+  return nav.some(([key]) => key === id) ? id : 'diagram'
+}
+const NameContext = React.createContext({})
+const formatter = names => id => id==='@device' ? 'Напрямую с устройства' : Object.hasOwn(names,id) ? names[id] : id === 'auto' ? 'По правилам' : id || '—'
+const useLabel = () => formatter(React.useContext(NameContext))
+const icon = (id, e) =>
+  e?.type === 'physical' ? Network : e?.gatewayHost ? ShieldCheck : e?.peer ? Globe : Layers
+const time = (t) => new Date(t).toLocaleTimeString('ru-RU')
+const ms = (n) => (n > 999 ? (n / 1000).toFixed(2) + ' с' : n + ' мс')
+const size = (n) => {
+  let i = 0
+  while (n >= 1024 && i < 4) {
+    n /= 1024
+    i++
+  }
+  return (i ? n.toFixed(1) : n) + ' ' + ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'][i]
+}
+const problem = (e) => !!e.error || e.status >= (e.steps?.length ? 300 : 400)
+const fragment = new URLSearchParams(location.hash.slice(1))
+const deviceLogin=fragment.has('login') || !!sessionStorage.getItem('mp-session')
+const token=()=>deviceLogin ? sessionStorage.getItem('mp-session') : localStorage.getItem('mp-access')
+async function login(){
+  if(!fragment.has('login'))return
+  const ticket=fragment.get('login')
+  fragment.delete('login')
+  history.replaceState(null,'',location.pathname)
+  sessionStorage.removeItem('mp-session')
+  const res=await fetch('/api/login',{method:'POST',headers:{Authorization:'Bearer '+ticket}})
+  if(res.ok)sessionStorage.setItem('mp-session',await res.text())
+}
+const ready=login().catch(()=>{})
+if (!deviceLogin && fragment.has('key')) {
+  localStorage.setItem('mp-access', fragment.get('key'))
+  history.replaceState(null, '', location.pathname)
+}
+function ServerSettings({d, refresh, done}) {
+  const [draft, edit] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, fail] = useState('')
+  const value = draft || d.serverInfo
+  function update(field, text) {
+    edit({...value, [field]: text})
+    fail('')
+  }
+  async function save(e) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      await api('config', {apply: true, serverInfo: draft})
+      await refresh(true)
+      edit(null)
+      done?.()
+    } catch (e) { fail(e.message) }
+    finally { setBusy(false) }
+  }
+  return <Box>
+    <form className="stack pad" onSubmit={save}>
+      <TextInput label="Название сервера" required maxLength={48} value={value.name}
+        onChange={e => update('name',e.currentTarget.value)} />
+      <TextInput label="Локальный адрес" value={d.pairAddress} readOnly />
+      <TextInput label="Внешний IPv4 и порт" placeholder="203.0.113.10:9999"
+        value={value.external} onChange={e => update('external',e.currentTarget.value)}
+        description="Адрес и порт на роутере. Передаются только устройствам с внешним доступом." />
+      {error && <Alert color="red">{error}</Alert>}
+      {draft && <div style={{display:'flex',gap:10}}>
+        <Button type="submit" loading={busy} disabled={!value.name.trim()}>Сохранить</Button>
+        <Button variant="default" disabled={busy} onClick={()=>{edit(null);fail('')}}>Отмена</Button>
+      </div>}
+    </form>
+  </Box>
+}
+
+async function api(path, payload) {
+  await ready
+  const res = await fetch('/api/' + path, {
+    method: payload ? 'POST' : 'GET',
+    headers: {
+      Authorization: 'Bearer ' + (token() || ''),
+      'Content-Type': 'application/json',
+    },
+    body: payload ? JSON.stringify(payload) : undefined,
+  })
+  if (!res.ok) {
+    let error = new Error(await res.text())
+    error.auth = res.status === 401
+    error.forbidden = res.status === 403
+    throw error
+  }
+  return res.json()
+}
+function Glyph({ i: Icon, tone = 'blue' }) {
+  return (
+    <span className={'glyph ' + tone}>
+      <Icon size={19} />
+    </span>
+  )
+}
+function Mini({ title, i: Icon, red, ...props }) {
+  return (
+    <Tooltip label={title}>
+      <ActionIcon aria-label={title} variant="subtle" color={red ? 'red' : 'gray'} size={30} {...props}>
+        <Icon size={16} />
+      </ActionIcon>
+    </Tooltip>
+  )
+}
+function Box({ title, right, children, css = '' }) {
+  return (
+    <section className={'box ' + css}>
+      {title && <div className="boxhead">
+        <h2>{title}</h2>
+        {right}
+      </div>}
+      {children}
+    </section>
+  )
+}
+function Tag({ good = true, children }) {
+  return (
+    <span className={'tag ' + (good ? 'green' : 'red')}>
+      <i />
+      {children}
+    </span>
+  )
+}
+function ProbeSteps({ event, details = false }) {
+  const label = useLabel()
+  if (!event.steps?.length) return null
+  return (
+    <ol className="probeSteps" aria-label="Этапы проверки HTTPS">
+      {event.steps.map((step, i) => {
+        const final = i === event.steps.length - 1 && !event.error
+        return (
+          <li key={i}>
+            <span className={!step.status || step.status >= 400 ? 'failed' : final && step.status < 300 ? 'ok' : ''}>
+              {step.status || 'Сбой'}
+            </span>
+            <div>
+              {step.url}
+              {details && step.exit && (
+                <small>{[label(step.exit), step.device, step.remote, step.dns && 'DNS ' + step.dns].filter(Boolean).join(' · ')}</small>
+              )}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+function Result({ e }) {
+  return !e.end ? (
+    <span className="tag blue">
+      <i />
+      {e.exit ? 'Активно' : 'Подключение'}
+    </span>
+  ) : (
+    <Tag good={!problem(e)}>{e.status ? 'HTTP ' + e.status : e.error ? 'Ошибка' : 'Завершено'}</Tag>
+  )
+}
+function Empty({ children }) {
+  return (
+    <div className="empty">
+      <History size={22} />
+      {children}
+    </div>
+  )
+}
+function Path({ e }) {
+  return (
+    <span className="path">
+      {(e.path || e.devices || [e.device || '—']).map((p, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && <ArrowRight size={13} />}
+          {p}
+        </React.Fragment>
+      ))}
+    </span>
+  )
+}
+const eventExit = (e, label) => fromDevice(e) ? deviceMedium(e) || 'Устройство' : label(e.exit)
+function Facts({ items }) {
+  return (
+    <dl>
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v || '—'}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+const ipOf = value => value?.replace(/^\[(.*)\]:\d+$/, '$1').replace(/^([^:]+):\d+$/, '$1')
+const networkOf=e=>({tcp4:'TCP / IPv4',tcp6:'TCP / IPv6',udp4:'UDP / IPv4',udp6:'UDP / IPv6'})[e.network] || 'TCP / IPv4'
+const sourceOf=e=>e.source||'Сервер'
+const condition=e=>e.condition||e.rule||'Явный выбор'
+const stateOf=e=>!e.end?(e.exit?'Активно':'Подключение'):e.status?'HTTP '+e.status:e.error?'Ошибка':'Завершено'
+function Events({ d, pick, tests = false, focus, tools }) {
+  const label=useLabel()
+  const deviceName=e=>d.clients?.find(x=>x.id===e.source)?.label||sourceOf(e)
+  const rows=(tests?d.history.events.filter(e=>e.client==='Диагностика'):d.history.events)
+    .filter(e=>!focus||((e.source||'')===focus.device && (focus.appMatch?matchesIdentity(focus.appMatch,e.appIdentity):!focus.app||appOf(e)===focus.app)))
+    .map(e=>({...e,elapsed:(e.end||d.updated)-e.start}))
+  const aggregate=xs=> <small>Активно · {xs.filter(x=>!x.end).length}　Ошибок · {xs.filter(problem).length}　↓ {size(xs.reduce((n,e)=>n+e.down,0))}　↑ {size(xs.reduce((n,e)=>n+e.up,0))}</small>
+  const elapsed=e=>e.elapsed
+  const columns=[
+    {id:'time',title:'Время',value:e=>e.start,text:e=>time(e.start),width:104,desc:true},
+
+    {id:'host',title:'Назначение',value:e=>e.target,essential:true,width:239,min:135,
+      render:e=><><b>{e.target}</b><small>{ipOf(e.remote)}</small></>},
+    {id:'app',title:'Приложение',hidden:tests,width:154,value:appOf,render:e=><>{androidIdentity(e.appIdentity) && e.appIdentity.label || appOf(e)}<small>{deviceName(e)}{e.externalIP && " · извне"}</small></>},
+    {id:'source',title:'Устройство',hidden:true,value:deviceName},
+    {id:'network',title:'Протокол',hidden:true,width:130,value:networkOf},
+    {id:'ip',title:'IP',value:e=>ipOf(e.remote)||'—',hidden:true},
+    {id:'rule',title:'Условие',value:condition,hidden:true,width:192},
+    {id:'via',title:'Группа',value:e=>label(e.group||e.via),hidden:true},
+    {id:'chain',title:'Цепочка',value:e=>label(e.chain),hidden:true},
+    ...(!tests ? [{...eventPath(label),width:175,render:e=><span className="eventPath">{eventPath(label).render(e)}<span>{eventExit(e,label)}<small>{e.device}{e.group&&e.group!==e.via?' · Резерв':''}</small></span></span>}] : []),
+    {id:'attempts',title:'Попытки',hidden:true,value:e=>e.triedGroups?.map(label).join(' → ')||'—'},
+    {id:'exit',title:'Выход',hidden:!tests,width:116,value:e=>eventExit(e,label),render:e=><>{eventExit(e,label)}<small>{e.device}</small>{e.group&&e.group!==e.via&&<small className="usedReserve">Резерв · {label(e.group)}</small>}</>},
+    {id:'status',title:'Результат',value:stateOf,render:e=><><Result e={e}/>{e.steps?.length>1 && <small>{e.steps.map(s=>s.status||'Сбой').join(' → ')}</small>}</>,width:142},
+    {id:'duration',title:'Длительность',hidden:!tests,value:elapsed,text:e=>ms(elapsed(e)),width:159,desc:true},
+    {id:'down',title:'Принято',width:119,hidden:true,value:e=>e.down,text:e=>size(e.down),desc:true},
+    {id:'up',title:'Отдано',width:115,hidden:true,value:e=>e.up,text:e=>size(e.up),desc:true},
+    {id:'dns',title:'DNS',hidden:true,value:e=>e.dns||'—'},
+    {id:'dial',title:'Подключение',hidden:!tests,width:154,value:e=>e.dialMs||0,text:e=>ms(e.dialMs||0)},
+  ]
+  const groups=[
+    ['source','По устройствам'],['app','По приложениям'],['host','По адресам',e=>ipOf(e.target)],
+    ['network','По протоколам'],['ip','По IP'],['via','По группам'],['rule','По условиям'],['exit','По выходам'],['chain','По цепочкам'],['status','По результату']
+  ].map(([id,title,value])=>({id,title,value:value||columns.find(c=>c.id===id).value}))
+  return <Box>
+    <Grid name={tests?'tests':'events'} beforeSearch={tools} noSearch={!!tools} rows={rows} cols={columns} groups={groups} getKey={r=>r.id}
+      placeholder="Домен, IP, клиент, условие" live onRow={(e,frozen)=>pick(frozen?{...e,frozen}:e)} summary={aggregate}
+      search={e=>[e.client,e.appIdentity?.label,e.appIdentity?.team,e.appIdentity?.code,e.appIdentity?.application,e.externalIP,e.rule,e.error,e.remote,e.device,e.path?.join(' '),e.via,e.groupOrder?.map(label).join(' ')].join(' ')}
+      quick={tools?[]:[...(!tests ? [{id:'deviceDirect',label:'С устройства',test:fromDevice},{id:'external',label:'Внешние подключения',test:e=>!!e.externalIP}] : []),{id:'errors',label:'Ошибки',test:problem},{id:'reserve',label:'Резервная группа',test:e=>e.group&&e.group!==e.via},{id:'active',label:'Активные',test:e=>!e.end},{id:'done',label:'Завершённые',test:e=>!!e.end&&!problem(e)}]}/>
+  </Box>
+}
+function Applications({d,jump,tools}){
+  const label=useLabel()
+  const grouped=new Map()
+  for(const e of d.history.events){
+    if(e.client==='Диагностика')continue
+    const {app,appMatch}=signedChoice(e)
+    const key=JSON.stringify([sourceOf(e),appKey(appMatch)||app,e.source?'':e.client])
+    const c=grouped.get(key)||{key,name:e.source?app:e.client,app,appMatch,processes:new Set(),id:e.source||'',source:d.clients?.find(x=>x.id===e.source)?.label||sourceOf(e),groups:new Set(),exits:new Set(),last:0,total:0,active:0,down:0,up:0}
+    c.processes.add(appOf(e))
+    if(e.group)c.groups.add(label(e.group))
+    if(e.exit)c.exits.add(label(e.exit))
+    c.last=Math.max(c.last,e.start)
+    c.total++
+    c.active+=!e.end
+    c.down+=e.down
+    c.up+=e.up
+    grouped.set(key,c)
+  }
+  const cols=[
+    {id:'app',title:'Приложение',width:245,value:c=>c.name,essential:true,
+      render:c=><><b>{c.name}</b>{c.appMatch && <small>{[...c.processes].join(', ')} · {publisher(c.appMatch)}</small>}</>},
+    {id:'source',title:'Устройство',value:c=>c.source},
+    {id:'route',title:'Группы и выходы',width:190,value:c=>[...c.groups,...c.exits].join(' '),render:c=><>{[...c.groups].join(', ')||'—'}<small>{[...c.exits].join(', ')}</small></>},
+    {id:'last',title:'Последнее',hidden:true,value:c=>c.last,text:c=>time(c.last),desc:true},
+    {id:'active',title:'Активные',value:c=>c.active,desc:true},
+    {id:'total',title:'Всего',value:c=>c.total,desc:true,width:110},
+    {id:'down',title:'Получено',hidden:true,value:c=>c.down,text:c=>size(c.down),desc:true},
+    {id:'up',title:'Отправлено',hidden:true,value:c=>c.up,text:c=>size(c.up),desc:true},
+    {id:'create',title:'Действия',fixed:true,width:152,render:c=>c.id&&Object.hasOwn(d.devices,c.id)?<Button size="xs" variant="light" onClick={e=>{e.stopPropagation();jump('rules',c.id,c.app,c.appMatch)}}>Создать правило</Button>:null}
+  ]
+  return <Box>
+    <Grid name="clients" beforeSearch={tools} noSearch search={c=>[...c.processes,c.appMatch?.team,c.appMatch?.id].join(' ')} onRow={c=>jump('log',c.id,c.app,c.appMatch)} cols={cols} rows={[...grouped.values()]} getKey={c=>c.key} live
+      groups={[{id:'source',title:'По устройствам',value:c=>c.source,hide:'source'},{id:'app',title:'По приложениям',value:c=>c.app}]}
+      summary={xs=><small>Активно · {xs.reduce((n,x)=>n+x.active,0)}　↓ {size(xs.reduce((n,x)=>n+x.down,0))}　↑ {size(xs.reduce((n,x)=>n+x.up,0))}</small>}/>
+  </Box>
+}
+function chain(exits, id) {
+  const path = []
+  while (id && exits[id] && !path.includes(id)) {
+    path.unshift(id)
+    id = exits[id].transport
+  }
+  return path
+}
+function routeName(exits, id, label) {
+  const ids = chain(exits, id)
+  const names = ids.map(label)
+  if (exits[ids[1]]?.wifiOnly) names[0] = label('wifi:'+ids[0])
+  return names.join(' → ')
+}
+function TransportReview({ paths, before, after, peer }) {
+  const label = useLabel()
+  const unavailable = paths.some(s => s.error && peer?.id !== s.id)
+  return <>
+    {paths.map(s => {
+      const id = s.id, prev = routeName(before,id,label), next = routeName(after,id,label)
+      return <div key={id} className="vpnReview">
+        <b>{label(id)}</b>
+        {prev !== next && <small>Было · {prev}</small>}
+        <div>{next}</div>
+        {before[id].peer !== after[id].peer && <small>Шлюз · {before[id].peer} → {after[id].peer}</small>}
+        {peer?.id === id ? <>
+          <small>После применения · UDP к {after[id].peer} через {peer.device}</small>
+          {s.error && <small>До применения · {s.error}</small>}
+        </> : <small className={s.error ? 'vpnError' : ''}>{s.error || 'Путь подтверждён · ' + s.path.join(' → ')}</small>}
+      </div>
+    })}
+    <Alert color={unavailable ? 'orange' : 'blue'}>
+      {unavailable && 'Неподтверждённые выходы будут недоступны. '}
+      Изменения затронут все устройства. Соединения, для которых путь перестанет совпадать, закроются.
+       {peer ? 'Временный маршрут к шлюзу действует до остановки сервера. После применения проверьте доступность сайта через VPN.'
+        : 'Настройки VPN-клиентов и системные маршруты останутся прежними.'}
+    </Alert>
+  </>
+}
+
+function ChangedRoutes({before,after}) {
+  const changes = []
+  if(before.routing.failover!==after.routing.failover||!!before.routing.notify!==!!after.routing.notify) changes.push(<div key="failover-change">
+    <b>Резервный транспорт VPN</b><small>{after.routing.failover?'Группа «'+after.routing.names[after.routing.failover]+'» · автоматическое переключение для всех устройств, возврат вручную · уведомления '+(after.routing.notify?'включены':'выключены'):'Выключен'}</small>
+  </div>)
+  function compare(kind,old,next) {
+    for (const id of new Set([...Object.keys(old),...Object.keys(next)])) {
+      const was=before.routing.names[id], name=after.routing.names[id]
+      if (JSON.stringify(old[id])===JSON.stringify(next[id]) && was===name) continue
+      const title=kind+' · '+(name || was)
+      const steps=next[id]?.map(k=>after.routing.names[k]).join(' → ')
+      changes.push(<div key={id}><b>{title}</b><small>{!name?'Удалить':steps || 'Прежнее имя · '+was}</small></div>)
+    }
+  }
+  const faces = Object.keys(before.routing.names).filter(id=>!before.groups[id]&&!before.routing.chains[id])
+  const same = Object.fromEntries(faces.map(id=>[id,[]]))
+  compare('Интерфейс',same,same)
+  compare('Цепочка',before.routing.chains,after.routing.chains)
+  compare('Группа',before.groups,after.groups)
+  return changes.length ? <div className="mp-changes">{changes}</div> : null
+}
+
+function Reader({d, error, refresh, loading}) {
+  const [entry,pick]=useState(null)
+  const [routing,show]=useState(false)
+  const observer=d.access.role==='observer'
+  const names=d.routing?.names||{}
+  const label=formatter(names)
+  const row=d.history.events.find(e=>e.id===entry?.id)||entry
+  const chain=id=>(d.routing.chains[id]||[id]).map(step=>label(step)).join(' → ')
+  return <NameContext.Provider value={names}>
+    <header>
+      <ShieldCheck size={19}/><b>MultiPassport</b>
+      <span>{d.access.label} · {roles[d.access.role]}</span>
+      <div className="spacer"/><span className="updated">{d.host} · {time(d.updated)}</span>
+      <Licenses/>
+      <Mini i={RefreshCw} title="Обновить" onClick={refresh} disabled={loading}/>
+    </header>
+    <article>
+      <div className="heading">
+        <h1>{routing?'Маршрутизация':observer?'Общий журнал':'Мои соединения'}</h1>
+        {observer&&<Button variant="default" onClick={()=>show(!routing)}>{routing?'Журнал':'Маршрутизация'}</Button>}
+      </div>
+      {error&&<Alert color="orange">{error}</Alert>}
+      {routing&&observer ? <>
+        <Box title="Группы и цепочки">
+          <div className="pad stack">
+            <b>Общая очередь · {(d.routing.defaultGroups||['default']).map(label).join(' → ')}</b>
+            {Object.entries(d.groups).map(([id,ids])=><div key={id}><b>{label(id)}</b>
+              {ids.map((item,i)=><div key={item}>{i+1}. {chain(item)}</div>)}
+            </div>)}
+          </div>
+        </Box>
+        <Box title="Правила">
+          <Grid name="observerRules" rows={ruleRows(d.rules || [])} getKey={r=>r.sources[0]}
+            placeholder="Адрес, приложение, устройство" cols={[
+              {id:'address',title:'Назначение',essential:true,value:ruleTitle},
+              {id:'app',title:'Приложение',hidden:true,filterWhenHidden:true,value:r=>r.app||'Все'},
+              {id:'scope',title:'Устройство',value:r=>r.device||'Все'},
+              {id:'groups',title:'Группы',value:r=>ruleOrderText(r,d.routing)},
+              {id:'enabled',title:'Статус',value:r=>r.disabled?'Выключено':'Включено'}
+            ]}/>
+        </Box>
+      </>:<Events d={d} pick={pick}/>}
+    </article>
+    <Drawer opened={!!row} onClose={()=>pick(null)} position="right" title="Детали соединения">
+      {row&&<div className="stack"><h2>{row.target}</h2><Result e={row}/>
+        {row.error&&<Alert color="red">{row.error}</Alert>}
+        <Facts items={[['Время',time(row.start)],['Устройство',sourceOf(row)],['Процесс',appOf(row)],
+          ...(androidIdentity(row.appIdentity) ? [['Приложение',row.appIdentity.label || row.application],['Пакет Android',row.appIdentity.application],['Сертификат SHA-256',row.appIdentity.team.slice(7)]] : row.appIdentity ? [['Приложение',row.appIdentity.label || row.appIdentity.application],['ID приложения',row.appIdentity.application],['ID процесса в подписи',row.appIdentity.code],['Team ID',row.appIdentity.team]] : []),
+          ['Условие',condition(row)],['Группа',label(row.group||row.via)],['Выход',label(row.exit)],
+          ['Маршрут',<Path e={row}/>],['Адрес',row.remote],['Получено',size(row.down)],['Отправлено',size(row.up)]]}/>
+      </div>}
+    </Drawer>
+  </NameContext.Provider>
+}
+
+function logStatus(){
+  const key=location.hash.split('/')[1]
+  return key==='errors'?'error':Object.hasOwn(states,key)?key:'all'
+}
+function App() {
+  const sessions=useRef(new Map())
+  const [section,setSection]=useState(location.hash)
+  const [traffic,filter]=useState(()=>({status:pageFromHash()==='diagram'?'current':logStatus(),search:'',outlet:null,mode:'host'}))
+  const trafficTouched=useRef(false)
+  const [manual,record]=useState({})
+  const [historyOpen,showHistory]=useState(false)
+  const [settings,configure]=useState(null)
+  const [focus,setFocus]=useState(null)
+  function jump(page,device,app,appMatch) {
+    if(page==='log' && !app) updateFilter(f=>({...f,status:'all',outlet:null,search:''}))
+    go(page,{page,device,app,appMatch})
+  }
+  const [d, D] = useState(null),
+    [page, P] = useState(pageFromHash),
+    [loading, L] = useState(false),
+    [error, Err] = useState(''),
+    [auth, A] = useState(false),
+    [key, K] = useState(''),
+    [menu, M] = useState(false)
+  const [entry, E] = useState(null),
+    [picked, S] = useState(null),
+    [draft, F] = useState(null),
+    [note, N] = useState(''),
+    [confirm, C] = useState(null),
+    [busy, B] = useState(false)
+  const [via, V] = useState('auto'),
+    [url, U] = useState(''),
+    [running, R] = useState(false),
+    [result, Y] = useState(null),
+    [batch, H] = useState(false)
+  const fetching = useRef(false),
+    sample = useRef(0)
+  useEffect(() => {
+    if (!draft) return
+    const warn = (e) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [draft])
+  function go(id,context=null) {
+    const target='#'+id
+    if(location.hash!==target) {
+      history.replaceState({focus:focus?.page==='log'?focus:null},'')
+      history.pushState(null,'',target)
+    }
+    setFocus(context)
+    P(pageFromHash())
+    setSection(target)
+    M(false)
+    S(null)
+    E(null)
+    N('')
+    window.scrollTo(0, 0)
+  }
+  async function refresh(manual = false) {
+    if (fetching.current && !manual) return
+    fetching.current = true
+    const seq = ++sample.current
+    if (manual) L(true)
+    try {
+      const data = await api('state')
+      if (sample.current === seq) {
+        D({ ...data, updated: Date.now() })
+        Err('')
+        A(false)
+      }
+    } catch (e) {
+      if (e.auth || deviceLogin && e.forbidden) {A(true);D(null)}
+      Err(e.message)
+    } finally {
+      if (sample.current === seq) {
+        fetching.current = false
+        L(false)
+      }
+    }
+  }
+  useEffect(() => {
+    function hash() {
+      P(pageFromHash())
+      const part=location.hash.split('/')[1]
+      if(pageFromHash()==='log' && part && part!=='apps')filter(f=>({...f,status:logStatus()}))
+      else if(!trafficTouched.current)filter(f=>({...f,status:pageFromHash()==='diagram'?'current':'all'}))
+      setSection(location.hash)
+      setFocus(history.state?.focus||null)
+      configure(null)
+      M(false)
+      S(null)
+      E(null)
+      N('')
+    }
+    window.addEventListener('hashchange', hash)
+    window.addEventListener('popstate', hash)
+    refresh(true)
+    const job = setInterval(() => {
+      if (!document.hidden && token()) refresh()
+    }, 5000)
+    return () => {
+      clearInterval(job)
+      window.removeEventListener('hashchange', hash)
+      window.removeEventListener('popstate', hash)
+    }
+  }, [])
+  if (auth || !d)
+    return (
+      <div className="welcome">
+        <h2>MultiPassport</h2>
+        {error ? (
+          <>
+            <Alert color="orange">{error}</Alert>
+            {auth && !deviceLogin && (
+              <PasswordInput label="Ключ доступа" value={key} onChange={(e) => K(e.target.value)} />
+            )}
+            <Button
+              onClick={() => {
+                if (key) localStorage.setItem('mp-access', key)
+                refresh(true)
+              }}
+            >
+              Подключиться
+            </Button>
+          </>
+        ) : (
+          <Loader />
+        )}
+      </div>
+    )
+
+  if(d.access && d.access.role!=='admin') return <Reader key={d.access.role} d={d} error={error} refresh={()=>refresh(true)} loading={loading}/>
+  const cfg = draft || { ...d.config, revision: d.revision, rules: d.config.rules || [] }
+  const label = formatter(cfg.routing.names)
+  const h = d.history,
+    okay = d.exits.filter(s => !s.error && (s.probe || d.config.exits[s.id]?.probe))
+  const selected = d.exits.find((s) => s.id === picked?.id),
+    row = entry?.frozen ? entry : h.events.find((e) => e.id === entry?.id) || entry
+  const choices = [
+    ...d.exits.map((e) => ({ value: e.id, label: label(e.id) })),
+    ...Object.keys(d.config.groups).map((id) => ({ value: id, label: 'Группа · ' + label(id) })),
+  ]
+  const editChoices = Object.keys(cfg.groups).map(value => ({ value, label: label(value) }))
+  const title = nav.find((n) => n[0] === page)?.[1] || 'Схема подключений'
+  const changes = draft ? changeList(d.config, cfg) : {count:0,details:[]}
+  const reserve = reservePath(d)
+  const rule = row && findRule(row,d.config.rules||[])
+  const part=section.split('/')[1]
+  const capable=(d.clients||[]).filter(c=>c.online&&c.paired&&!c.blocked&&c.checks?.length&&c.runtime?.state==='connected'&&Date.now()-c.updated<40000)
+  const apps=part==='apps'
+  const logData=page==='log'?{...d,history:{...h,events:trafficRows(d,traffic)}}:null
+  const updateFilter=next=>{trafficTouched.current=true;filter(next)}
+  const tools=<TrafficTools traffic={traffic} filter={updateFilter} d={d} go={go}/>
+  const openLog=(next={})=>{updateFilter({...traffic,...next});go('log')}
+  const openProbe=(id,address)=>{V(id);U(address||'');Y(null);go('tests')}
+  function patch(fields) {
+    F({ ...cfg, ...fields })
+    N('')
+  }
+  async function save(apply) {
+    B(true)
+    N('')
+    try {
+      const response = await api('config', {
+        routing: cfg.routing,
+        health: cfg.health || {},
+        reviewed: apply ? confirm?.rev : undefined,
+        revision: cfg.revision,
+        timeoutSeconds: cfg.timeoutSeconds,
+        rules: cfg.rules,
+        groups: cfg.groups,
+        probes: Object.fromEntries(Object.entries(cfg.exits).map(([k, e]) => [k, e.probe])),
+        apply,
+      })
+      if (apply) {
+        F(null)
+        C(null)
+        await refresh(true)
+        N('Изменения применены')
+      } else
+        C({
+          kind: 'save',
+          text: 'Изменения вступят в силу для новых соединений.',
+          rev: response.revision || response,
+          paths: response.paths,
+          after: Object.fromEntries(Object.entries(cfg.exits).map(([id,e])=>[id,{...e,...response.edits?.[id]}])),
+          peer: response.peerRoute,
+        })
+    } catch (e) {
+      C(null)
+      N(e.message)
+      window.scrollTo(0,0)
+    } finally {
+      B(false)
+    }
+  }
+  async function vpn(s, apply = false, request = null) {
+    B(true)
+    N('')
+    const cmd = request || { id: s.id, revision: d.revision, action: s.error && !s.attached ? 'connect' : 'disconnect' }
+    try {
+      const text = await api('vpn', { ...cmd, apply })
+      if (apply) {
+        C(null)
+        N(text)
+        setTimeout(() => refresh(true), 1200)
+      } else
+        C({
+          kind: 'vpn',
+          cmd,
+          text: cmd.action==='return'?text:
+            (cmd.action === 'connect' ? 'Подключить ' : 'Отключить ') +
+            label(s.id) +
+            ' на ' + d.host + '? Действие затронет весь сервер.' +
+            (cmd.action==='disconnect' ? affectedExit(d,s.id) : ''),
+        })
+    } catch (e) {
+      C(null)
+      N(e.message)
+      window.scrollTo(0,0)
+    } finally {
+      B(false)
+    }
+  }
+  async function test(id, raw) {
+    if (running) return
+    R(true)
+    Y(null)
+    try {
+      const v = await api('probe', {
+        via: id,
+        url: raw.trim().includes('://') ? raw.trim() : 'https://' + raw.trim(),
+      })
+      Y(v)
+      refresh(true)
+    } catch (e) {
+      Y({ error: e.message })
+    } finally {
+      R(false)
+    }
+  }
+  async function checkExit(s) {
+    const id=s.id
+    const url=s.probe || d.config.exits[id].probe
+    record(prev=>({...prev,[id]:{pending:true}}))
+    let result
+    try { result=await api('probe',{via:id,url}) }
+    catch(e) { result={error:e.message} }
+    record(prev=>({...prev,[id]:{...result,checked:Date.now()}}))
+  }
+  async function checkAll() {
+    H(true)
+    try { await Promise.all(okay.map(checkExit)); await refresh(true) }
+    finally { H(false) }
+  }
+  const quick = (
+    <Box css="quick">
+      <form
+        className="probeForm pad"
+        onSubmit={(ev) => {
+          ev.preventDefault()
+          test(via, url || d.config.exits[via]?.probe || '')
+        }}
+      >
+        <TextInput
+          disabled={running}
+          label="Адрес сайта"
+          placeholder={d.config.exits[via]?.probe || 'https://example.org'}
+          required={!d.config.exits[via]}
+          value={url}
+          onChange={(ev) => {
+            U(ev.target.value)
+            Y(null)
+          }}
+          leftSection={<Globe size={16} />}
+        />
+        <Select
+          disabled={running}
+          label="С сервера через"
+          data={[{ value: 'auto', label: 'По правилам' }, ...choices]}
+          value={via}
+          onChange={(v) => {
+            V(v)
+            Y(null)
+          }}
+        />
+        <Button loading={running} type="submit" leftSection={<Play size={15} />}>
+          Проверить
+        </Button>
+        {result && (
+          <div className={'answer ' + (problem(result) ? 'bad' : '')} role="status">
+            <div className="answerSummary">
+              <b>{result.error || 'Итог · HTTP ' + result.status + ' · ' + ms(result.end - result.start)}</b>
+              {result.id && (
+                <button type="button" className="link" onClick={() => E(result)}>
+                  Детали <ChevronRight size={14} />
+                </button>
+              )}
+            </div>
+            {!!result.triedGroups?.length&&<small>Попытки · {result.triedGroups.map(label).join(' → ')}</small>}
+            <ProbeSteps event={result} details />
+            {(result.dialMs || result.tlsMs) ? <small>{[result.dialMs && 'DNS и подключение · '+ms(result.dialMs),result.tlsMs && 'TLS · '+ms(result.tlsMs)].filter(Boolean).join('　')}</small> : null}
+            {result.steps?.length>1 && <small>Проверка выполняется без входа в аккаунт. Ответ страницы авторизации не подтверждает доступ к содержимому.</small>}
+          </div>
+        )}
+      </form>
+    </Box>
+  )
+  function content() {
+    switch (page) {
+      case 'diagram':
+        return <Diagram d={d} selectExit={S} pick={E} label={formatter(d.config.routing.names)}
+          {...{size,time,appOf,networkOf,traffic}} filter={updateFilter} list={()=>go('log')} />
+      case 'connections':
+        return <ExitList {...{d,manual,reserve,checkExit}} pick={S} />
+      case 'groups':
+      case 'chains':
+        return <Routing key={section} d={d} cfg={cfg} patch={patch} groupsPage={page==='groups'} />
+      case 'rules':
+        return <Rules key={section} focus={focus?.page==='rules'?focus:null} d={d} Box={Box} devices={d.devices || {}} cfg={cfg} patch={patch} choices={editChoices} />
+      case 'log':
+        return <>
+          {focus?.page==='log' && <div><Button variant="light" size="xs" onClick={()=>setFocus(null)}>{[d.clients?.find(c=>c.id===focus.device)?.label||focus.device||'Сервер',focus.app].filter(Boolean).join(' · ')} ×</Button></div>}
+          {apps ? <Applications tools={tools} d={logData} jump={jump}/> :
+            <Events tools={tools} d={logData} pick={E} focus={focus?.page==='log'?focus:null} />}
+        </>
+      case 'clients':
+        return <Clients key={section} initialDevice={part} runtime={section.endsWith('/runtime')} d={d} jump={jump} api={api} refresh={refresh} size={size} Box={Box}
+          configure={()=>configure('server')} />
+      case 'settings':
+        return <ServerOptions {...{d,cfg,configure}}/>
+      case 'tests':
+        return <>
+          {quick}
+          <div className="line wrap">
+            <Button variant="default" size="xs" aria-expanded={historyOpen} leftSection={<History size={16}/>} onClick={()=>showHistory(!historyOpen)}>{historyOpen?'Скрыть историю':'История проверок'}</Button>
+            {capable.length>0&&<Select size="xs" placeholder="Проверка с устройства" aria-label="Проверка с устройства" value={null}
+              data={capable.map(c=>({value:c.id,label:c.label}))} onChange={id=>go('clients/'+id+'/runtime')}/>}
+          </div>
+          {historyOpen && <Events tests d={d} pick={E} />}
+        </>
+    }
+  }
+  return (
+    <GridSession.Provider value={sessions.current}>
+    <NameContext.Provider value={cfg.routing.names}>
+    <div className={'shell ' + (menu ? 'show' : '')}>
+      {menu && <button className="scrim" aria-label="Скрыть меню" onClick={() => M(false)} />}
+      <aside>
+        <div className="brand">
+          <img className="logo" src={serverIcon} alt="" />
+          MultiPassport
+        </div>
+        {nav.map(([id, text, I]) => (
+          <React.Fragment key={id}>
+            {navSections[id] && <div className="group">{navSections[id]}</div>}
+            {id !== 'settings' && (
+              <a
+                aria-current={page===id?"page":undefined}
+                href={'#' + id}
+                className={page === id ? 'current' : ''}
+                onClick={() => {
+                  M(false)
+                  N('')
+                }}
+              >
+                <I size={18} />
+                {text}
+              </a>
+            )}
+          </React.Fragment>
+        ))}
+        <div className="bottom">
+          <a href="#settings" onClick={() => M(false)} className={page === 'settings' ? 'current' : ''}>
+            <Settings size={18} />
+            Настройки
+          </a>
+          <div className="version">
+            <ShieldCheck size={16} />
+            v{version}
+            <Licenses/>
+          </div>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <button className="mobile plain" onClick={() => M(true)}>
+            <Menu size={22} />
+          </button>
+          <Server size={18} />
+          <b>{d.serverInfo?.name || d.host}</b>
+
+          <Tag good={!error}>{error ? 'Нет связи' : 'На связи'}</Tag>
+          <div className="spacer" />
+          <span className="updated">{error ? "Последние данные в" : "Обновлено в"} {time(d.updated)}</span>
+          <Mini i={RefreshCw} title="Обновить" onClick={() => refresh(true)} disabled={loading} />
+        </header>
+        {draft && <div className="draftBar">
+          <b>Изменения · {changes.count}</b>
+          <Button size="xs" variant="subtle" disabled={busy} onClick={()=>{F(null);N('')}}>Отменить</Button>
+          <Button size="xs" loading={busy} disabled={!changes.count} onClick={()=>save(false)}>Проверить и применить</Button>
+        </div>}
+        <article className={page==='diagram'?'diagramPage':undefined}>
+          <div className="heading">
+            <h1>{title}</h1>
+            {page==='connections' && (
+              <Button
+                variant="default"
+                loading={batch}
+                disabled={!okay.length || Object.values(manual).some(x=>x.pending)}
+                onClick={checkAll}
+                leftSection={<Activity size={17} />}
+              >
+                Проверить доступные
+              </Button>
+            )}
+            {page==='log' && <SegmentedControl size="sm" value={apps?'apps':'list'} onChange={v=>go(v==='apps'?'log/apps':'log')}
+              data={[{value:'list',label:'Список'},{value:'apps',label:'Приложения'}]}/>}
+          </div>
+          {(error || note) && (
+            <Alert color={error ? 'red' : note==='Изменения применены' ? 'blue' : 'orange'} withCloseButton={!error} onClose={() => N('')}>
+              {error || note}
+            </Alert>
+          )}
+          {content()}
+        </article>
+      </main>
+      <Drawer zIndex={page==="clients"?310:200} opened={!!settings} onClose={()=>configure(null)} position="right" size="lg"
+        title={{server:'Подключение клиентов',timeout:'Тайм-аут выхода',ssh:'Обратный маршрут SSH',about:'О сервере'}[settings]}>
+        {settings==='server' && <ServerSettings d={d} refresh={refresh} done={()=>configure(null)}/>}
+        {settings==='ssh' && <SSHReturn status={d.sshReturn} api={api} refresh={refresh} Box={Box} Facts={Facts}/>}
+        {settings==='about' && <Facts items={[
+          ['Узел',d.host],['Версия','MultiPassport '+version],['Транспорт','TCP и UDP · IPv4 и IPv6'],
+          ['Запуск',new Date(d.since).toLocaleString('ru-RU')],['Ревизия',d.revision?.slice(0,12)]
+        ]}/>}
+        {settings==='timeout' && <TimeoutEditor cfg={cfg} save={timeoutSeconds=>{patch({timeoutSeconds});configure(null)}}/>}
+      </Drawer>
+      <Drawer
+        opened={!!entry || !!picked}
+        position="right"
+        title={entry ? 'Детали соединения' : label(selected?.id)}
+        onClose={() => {
+          E(null)
+          S(null)
+        }}
+        size="lg"
+      >
+        {row && (
+          <div className="stack">
+            <h2>{row.target}</h2>
+            <div>
+              <Result e={row} />
+            </div>
+            {row.error && <Alert color="red">{row.error}</Alert>}
+            <ProbeSteps event={row} details />
+            <Facts
+              items={[
+                ['Время', time(row.start)],
+                ['Протокол', networkOf(row)],
+                ['Клиент', row.client],
+                ...(row.externalIP ? [['Внешний IP клиента', row.externalIP]] : []),
+                ['Условие', condition(row)],
+                ...(row.groupOrder?.length ? [
+                  ['Порядок групп',row.groupOrder.map(label).join(' → ')],
+                  ['Попытки',row.triedGroups?.map(label).join(' → ')],
+                  ['Подключено через',row.group?label(row.group):'—'],
+                ] : [['Запрошено', label(row.via)]]),
+                ['Цепочка', label(row.chain)],
+                ['Выход', label(row.exit)],
+                ['Маршрут', <Path e={row} />],
+                ['Локальный адрес', row.local],
+                ['Удалённый адрес', row.remote],
+                ['DNS-сервер', row.dns],
+                ['DNS и подключение', row.dialMs && ms(row.dialMs)],
+                ['TLS', row.tlsMs && ms(row.tlsMs)],
+                ['Всего', ms(row.frozen ? row.elapsed : (row.end || Date.now()) - row.start)],
+                ...(row.client === 'Диагностика'
+                  ? []
+                  : [
+                      ['Получено', size(row.down)],
+                      ['Отправлено', size(row.up)],
+                    ]),
+              ]}
+            />
+            {row.failures?.map((v, i) => (
+              <Alert key={i} color="orange">
+                {row.groupOrder?.includes(v.split(':')[0]) ? label(v.split(':')[0])+v.slice(v.indexOf(':')) : v}
+              </Alert>
+            ))}
+            {rule && <div className="routeReason">
+              <b>Почему выбрано это правило</b>
+              <p>{rule.device?'Правило устройства':'Общее правило'} · {ruleTitle(rule)} · {rule.protocol?.toUpperCase() || 'TCP и UDP'} · {rule.port || 'Любой порт'}</p>
+              <small>Совпадение с текущей конфигурацией по данным журнала. В одной области приложение с адресом имеет приоритет перед адресом, затем проверяется приложение с любым адресом.</small>
+              {cfg.rules.includes(rule)&&<button className="link" onClick={()=>go('rules',{page:'rules',device:rule.device,rule})}>К правилу</button>}
+            </div>}
+            {row.source && d.clients?.some(c=>c.id===row.source) && <button className="link" onClick={()=>go('clients/'+row.source)}>Открыть устройство</button>}
+            {fromDevice(row) ? <small>Соединение открыл клиент. Проверка с сервера использует другой маршрут.</small> : <Button
+              variant="light"
+              onClick={() => {
+                V(row.rule ? 'auto' : row.via)
+                U(row.url || 'https://' + row.target + '/')
+                Y(null)
+                go('tests')
+              }}
+            >
+              Открыть в диагностике
+            </Button>}
+          </div>
+        )}
+        {selected && !row && <ExitDetails key={selected.id} s={selected} {...{d,cfg,manual,reserve,patch,busy}}
+          check={()=>checkExit(selected)} test={()=>openProbe(selected.id,selected.probe)}
+          log={()=>openLog({outlet:selected.id,search:'',status:'all'})}
+          vpn={action=>{S(null);vpn(selected,false,{id:selected.id,revision:d.revision,action})}} dirty={!!draft}/>}
+      </Drawer>
+      <Modal
+        centered
+        opened={!!confirm}
+        onClose={() => C(null)}
+        size={confirm?.paths ? 'lg' : 'md'}
+        title={confirm?.paths ? 'Проверка цепочек VPN' : confirm?.kind === 'save' ? 'Проверка пройдена' : 'Подтвердите действие'}
+      >
+        <div className="stack">
+          {confirm?.kind==='save' && <div className="mp-changes">{changes.details.map((x,i)=><div key={i}>{x}</div>)}</div>}
+          {confirm?.kind==='save' && <HealthReview before={d.config} after={cfg}/>}
+          {confirm?.kind==='save' && <GroupOrderReview before={d.config} after={cfg}/>}
+          {confirm?.kind==='save' && <ChangedRoutes before={d.config} after={cfg}/>}
+          {confirm?.paths ? <TransportReview peer={confirm.peer} paths={confirm.paths} before={d.config.exits} after={confirm.after} /> : confirm?.text}
+          <div className="line end">
+            <Button variant="default" disabled={busy} onClick={() => C(null)}>
+              Отмена
+            </Button>
+            <Button
+              loading={busy}
+              onClick={() => (confirm.kind === 'save' ? save(true) : vpn(null, true, confirm.cmd))}
+            >
+              Подтвердить
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+    </NameContext.Provider>
+    </GridSession.Provider>
+  )
+}
+createRoot(document.getElementById('root')).render(
+  <MantineProvider theme={theme}>
+    <App />
+  </MantineProvider>,
+)
+
+function TrafficTools({traffic,filter,d,go}) {
+  const label=useLabel()
+  const {status,outlet,search}=traffic
+  const select=status=>filter({...traffic,status})
+  const shortcuts={active:'Активные',error:'Ошибки'}
+  const options=states
+  const exits=[...new Set([...d.exits.map(x=>x.id),...d.history.events.map(e=>e.exit||missingExit)])]
+  return <>
+    <TextInput type="search" aria-label="Поиск" className="gridSearch" size="xs" placeholder="Домен, IP, приложение" value={search}
+      onChange={e=>filter({...traffic,search:e.currentTarget.value})}/>
+    <select className="gridSelect" aria-label="Статус" value={status} onChange={e=>select(e.target.value)}>
+      {Object.entries(options).map(([key,text])=><option key={key} value={key}>{text}</option>)}
+    </select>
+    {Object.entries(shortcuts).map(([key,text])=><button key={key} className="shortcut" aria-pressed={status===key}
+      onClick={()=>select(status===key?'all':key)}>{text}</button>)}
+    <select className="gridSelect exitFilter" aria-label="Выход" value={outlet||''} onChange={e=>filter({...traffic,outlet:e.target.value||null})}>
+      <option value="">Все выходы</option>
+      {[...new Set([...exits,...(outlet?[outlet]:[])])].map(id=><option key={id} value={id}>{id===missingExit?'Без выхода':label(id)}</option>)}
+    </select>
+    {(outlet||search||status!=='all') && <Mini title="Сбросить отбор соединений" i={FilterX} onClick={()=>filter({...traffic,search:'',status:'all',outlet:null})}/>}
+    <Mini title="На схему" i={Waypoints} onClick={()=>go('diagram')}/>
+  </>
+}
+
+function ExitList({d,manual,reserve,checkExit,pick}) {
+  const label=useLabel()
+  return <section className="box exitList">
+    <div className="exitLine listHead"><span>Выход</span><span>Фактический путь</span><span>Проверка</span><span>Время</span><span/></div>
+    {d.exits.map(s=>{
+      const e=d.config.exits[s.id], monitor=d.health?.states?.[s.id]
+      const last=manual[s.id]
+      const recent=last && (last.pending || last.checked>=(monitor?.checked||0))
+      const stamp=recent?last.checked:monitor?.checked
+      const result=s.error ? (e.type==='vpn'&&!s.attached?'Нет туннеля':s.error) :
+        recent ? last.pending?'Проверяем…':last.error||'HTTP '+last.status :
+        monitor?.state?healthLabel(monitor.state):'Нет проверок'
+      const failed=s.error || (recent ? problem(last) : monitor && !['ok','pending'].includes(monitor.state))
+      return <div className="exitLine" key={s.id}>
+        <button className="plain line" onClick={()=>pick(s)}><Glyph i={icon(s.id,e)}/><b>{label(s.id)}</b></button>
+        <div>{s.error?'—':<Path e={s}/>}
+          {reserve?.id===s.id && <small>{reserve.switching?'Смена транспорта':reserve.reserve?'Резервный путь':'Основной путь'}</small>}</div>
+        <span className={failed?'vpnError':stamp?'checkOK':'quiet'}>{result}</span>
+        <span className="quiet">{stamp?time(stamp):'—'}</span>
+        <Button size="xs" variant="default" loading={last?.pending} disabled={!!s.error||!(s.probe||e.probe)} onClick={()=>checkExit(s)}>Проверить</Button>
+      </div>
+    })}
+    {!d.exits.length&&<Empty>Нет настроенных выходов</Empty>}
+  </section>
+}
+
+function affectedExit(d,id) {
+  const affected=Object.entries(d.config.groups).filter(([,keys])=>keys.some(k=>d.config.routing.chains[k]?.includes(id)))
+  const devices=(d.clients||[]).filter(c=>d.history.events.some(e=>!e.end&&e.source===c.id&&e.exit===id))
+  return (affected.length?' Группы · '+affected.map(([k])=>d.config.routing.names[k]).join(', ')+'.':'')+
+    (devices.length?' Соединения через этот выход · '+devices.map(c=>c.label).join(', ')+'.':'')
+}
+
+function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy}) {
+  const id=s.id, e=d.config.exits[id], label=useLabel()
+  const isVPN=e.type==='vpn' && e.transport && !e.httpProxy
+  const last=manual[id], h=d.health?.states?.[id]
+  const events=(d.health?.events||[]).filter(r=>r.id===id).slice().reverse()
+  const groups=Object.entries(d.config.groups).filter(([,ids])=>ids.some(k=>d.config.routing.chains[k]?.includes(id)))
+  const active=(d.clients||[]).filter(c=>d.history.events.some(r=>!r.end && r.source===c.id && r.exit===id))
+  const connect=s.error&&!s.attached
+  return <div className="stack">
+    {s.error && <Alert color="orange">{s.error}</Alert>}
+    <Facts items={[
+      ['Маршрут',<Path e={s}/>],['Интерфейс',s.devices?.join(', ')],['DNS',d.dns?.[id]?.join(', ')],
+      ['Служба',e.service],['Шлюз',e.gatewayHost||e.peer],['Контрольный сайт',s.probe||e.probe],
+      ['Группы',groups.map(([k])=>label(k)).join(', ')],['Сейчас используют',active.map(c=>c.label).join(', ')],
+    ]}/>
+    {h?.message&&<small>{h.message}</small>}
+    {reserve?.id===id&&<div className="stack"><b>{reserve.reserve?'Резервный путь':'Основной путь'} · {reserve.path}</b>
+      {reserve.reserve&&<Button disabled={dirty||busy||reserve.switching} onClick={()=>vpn('return')}>Вернуть основной путь</Button>}</div>}
+    <div className="line wrap">
+      <Button variant="light" disabled={!!s.error||!(s.probe||e.probe)} loading={last?.pending} onClick={check}>Проверить</Button>
+      <Button variant="default" onClick={test}>Диагностика</Button>
+      <Button variant="default" onClick={log}>Соединения</Button>
+      {(e.trayExecutable||e.gatewayClient)&&<Button leftSection={<Power size={14}/>} disabled={busy} color={connect?'blue':'red'} variant="light"
+        onClick={()=>vpn(connect?'connect':'disconnect')}>{connect?'Подключить':'Отключить'}</Button>}
+    </div>
+    {last&&!last.pending&&<div className="stack"><b>{last.error||'Итог · HTTP '+last.status}</b><ProbeSteps event={last} details/></div>}
+    <details><summary>Контрольный сайт{isVPN?' и восстановление':''}</summary>
+      <TextInput mt="sm" label="Адрес для проверки" value={cfg.exits[id].probe||''}
+        onChange={ev=>patch({exits:{...cfg.exits,[id]:{...cfg.exits[id],probe:ev.target.value}}})}/>
+      {isVPN&&<HealthSettings id={id} cfg={cfg} patch={patch} Box={Box}/>}
+      {dirty&&<small>Изменения в черновике. Для проверки и применения закройте эту панель.</small>}
+    </details>
+    {isVPN&&<details><summary>История восстановления · {events.length}</summary>
+      {events.map((r,i)=><p className="healthEvent" key={i}>{new Date(r.time).toLocaleString('ru-RU')} · {healthLabel(r.state)}<small>{r.message}</small></p>)}
+      {!events.length&&<small>Изменений состояния пока нет</small>}
+    </details>}
+  </div>
+}
+
+function ServerOptions({d,cfg,configure}) {
+  const ssh=d.sshReturn
+  const items=[
+    ...(d.pairEnabled && d.serverInfo ? [['server','Подключение клиентов',[d.serverInfo.name,d.pairAddress,d.serverInfo.external].filter(Boolean).join(' · ')]]:[]),
+    ['timeout','Тайм-аут выхода',cfg.timeoutSeconds+' с'],
+    ['ssh','Обратный маршрут SSH',!ssh?.available?'Нет связи':ssh.enabled?'TCP '+ssh.port+(ssh.active?' · Активен':' · Ожидание'):ssh.configured?'Выключен':'Не настроен'],
+    ['about','О сервере','MultiPassport '+version],
+  ]
+  return <section className="box settingsList">
+    {items.map(([id,name,value])=><button key={id} className="plain" onClick={()=>configure(id)}>
+      <b>{name}</b><span>{value}</span><ChevronRight size={16}/>
+    </button>)}
+  </section>
+}
+
+function TimeoutEditor({cfg,save}) {
+  const [value,set]=useState(cfg.timeoutSeconds)
+  return <div className="stack">
+    <NumberInput label="Тайм-аут выхода, с" description="На разрешение имени и установку TCP-соединения" min={1} max={30} allowDecimal={false} value={value} onChange={set}/>
+    <Button disabled={!Number.isInteger(value)||value<1||value>30||value===cfg.timeoutSeconds} onClick={()=>save(value)}>В черновик</Button>
+  </div>
+}

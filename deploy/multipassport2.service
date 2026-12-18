@@ -1,0 +1,16 @@
+[Unit]
+Description=MultiPassport 2.3.0 local TCP proxy
+
+[Service]
+Type=notify
+TimeoutStartSec=10
+ExecStart=%h/.local/share/multipassport/bin/server -config %h/.config/multipassport2/exits.json
+RuntimeDirectory=multipassport2
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

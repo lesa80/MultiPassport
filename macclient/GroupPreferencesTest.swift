@@ -1,0 +1,71 @@
+import Foundation
+
+@main struct Test {
+    static func main() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let prefs = GroupPreferences(directory:dir)
+        let initial = try prefs.excluded(for:"a")
+        assert(initial.isEmpty)
+        try Data(#"{"legacy":["old"]}"#.utf8).write(to:prefs.file)
+        let old = try prefs.excluded(for:"legacy")
+        assert(old == ["old"])
+        try prefs.save(["office"],for:"a")
+        func changes() throws -> [String:String] {
+            let data = try JSONSerialization.jsonObject(with:Data(contentsOf:prefs.file)) as! [String:[String:Any]]
+            return data["a"]!["changes"] as! [String:String]
+        }
+        let first = try changes()
+        try prefs.save(["group"],for:"b")
+        let restored = try GroupPreferences(directory:dir).excluded(for:"a")
+        assert(restored == ["office"])
+        let same = try changes()
+        assert(first == same && first["office"] != nil)
+        try prefs.save([],for:"a")
+        let second = try changes()
+        assert(first != second && second["office"] != nil)
+        let legacy = try prefs.excluded(for:"legacy")
+        assert(legacy == ["old"])
+        let other = try prefs.excluded(for:"b")
+        assert(other == ["group"])
+        let allowed = ["lan","service","vpn"]
+        let original = try prefs.order(for:"b",allowed:allowed)
+        assert(original.ids == allowed && original.custom == nil)
+        assert(original.moving("corp",to:0) == original)
+        let edited = original.moving("vpn",to:0).moving("service",to:nil)
+        assert(edited.ids == ["vpn","lan"])
+        assert(edited.moving("service",to:1).ids == ["vpn","service","lan"])
+        try prefs.saveOrder(edited,for:"b")
+        let after = try prefs.excluded(for:"b")
+        assert(after == other)
+        try prefs.save(["lan"],for:"b")
+        let stored = try prefs.order(for:"b",allowed:["lan","vpn","new"])
+        assert(stored.ids == edited.ids)
+        let narrowed = try prefs.order(for:"b",allowed:["lan","new"])
+        assert(narrowed.ids == ["lan"])
+        let independent = try prefs.order(for:"a",allowed:allowed)
+        assert(independent == original)
+        let flexible = try prefs.order(for:"c",allowed:allowed + ["corp"],recommended:allowed)
+        assert(flexible.ids == allowed)
+        let withCorp = flexible.moving("corp",to:0)
+        assert(withCorp.ids == ["corp"] + allowed && withCorp.reset() == flexible)
+        try prefs.saveOrder(withCorp,for:"c")
+        let restricted = try prefs.order(for:"c",allowed:allowed,recommended:allowed)
+        assert(restricted.ids == allowed && restricted.moving("corp",to:0) == restricted)
+        let locked = try prefs.order(for:"c",allowed:[],recommended:[])
+        assert(locked.supportsQueue && locked.ids.isEmpty)
+        try prefs.saveOrder(withCorp.reset(),for:"c")
+        let resetCorp = try prefs.order(for:"c",allowed:allowed + ["corp"],recommended:allowed)
+        assert(resetCorp == flexible)
+        try prefs.saveOrder(edited.moving("lan",to:nil).moving("vpn",to:nil),for:"b")
+        let empty = try prefs.order(for:"b",allowed:allowed)
+        assert(empty.ids.isEmpty && empty.custom != nil)
+        try prefs.saveOrder(original,for:"b")
+        let reset = try prefs.order(for:"b",allowed:allowed)
+        assert(reset == original)
+        try Data("invalid".utf8).write(to:prefs.file)
+        do { try prefs.save([],for:"b"); assertionFailure() } catch {}
+        print("GroupPreferences OK")
+    }
+}

@@ -1,0 +1,25 @@
+[Unit]
+Description=MultiPassport temporary VPN peer route
+
+[Service]
+StandardInput=socket
+StandardOutput=journal
+ExecStart=/usr/local/libexec/multipassport-peer -config /etc/multipassport2/gateway.json -exit @EXIT@ -serve
+ExecStopPost=/usr/local/libexec/multipassport-peer -config /etc/multipassport2/gateway.json -exit @EXIT@ -cleanup
+RuntimeDirectory=multipassport-peer-%i
+RuntimeDirectoryMode=0700
+DynamicUser=yes
+User=mp-peer
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK AF_INET6
+RestrictSUIDSGID=yes
+TimeoutStopSec=10
