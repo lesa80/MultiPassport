@@ -3,6 +3,8 @@ import serverIcon from '../tray/multipassport-server.svg'
 import SSHReturn from './SSHReturn.jsx'
 import { version } from './package.json'
 import Clients, {roles} from './Clients'
+import ServerUpdates from './ServerUpdates.jsx'
+import ExitEditor from './ExitEditor.jsx'
 import React, { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -33,7 +35,7 @@ import {
   Stethoscope,
   Settings,
   Server,
-  RefreshCw, FilterX,
+  RefreshCw, FilterX, Plus, Pencil,
   ChevronRight,
   ShieldCheck,
   Globe,
@@ -391,13 +393,13 @@ function TransportReview({ paths, before, after, peer }) {
       const id = s.id, prev = routeName(before,id,label), next = routeName(after,id,label)
       return <div key={id} className="vpnReview">
         <b>{label(id)}</b>
-        {prev !== next && <small>Было · {prev}</small>}
+        {prev && prev !== next && <small>Было · {prev}</small>}
         <div>{next}</div>
-        {before[id].peer !== after[id].peer && <small>Шлюз · {before[id].peer} → {after[id].peer}</small>}
+        {before[id] && before[id].peer !== after[id].peer && <small>Шлюз · {before[id].peer} → {after[id].peer}</small>}
         {peer?.id === id ? <>
           <small>После применения · UDP к {after[id].peer} через {peer.device}</small>
           {s.error && <small>До применения · {s.error}</small>}
-        </> : <small className={s.error ? 'vpnError' : ''}>{s.error || 'Путь подтверждён · ' + s.path.join(' → ')}</small>}
+        </> : <small className={s.error ? 'vpnError' : ''}>{s.error || 'Путь подтверждён · ' + (s.path||s.devices||[]).join(' → ')}</small>}
       </div>
     })}
     <Alert color={unavailable ? 'orange' : 'blue'}>
@@ -423,7 +425,7 @@ function ChangedRoutes({before,after}) {
       changes.push(<div key={id}><b>{title}</b><small>{!name?'Удалить':steps || 'Прежнее имя · '+was}</small></div>)
     }
   }
-  const faces = Object.keys(before.routing.names).filter(id=>!before.groups[id]&&!before.routing.chains[id])
+  const faces = Object.keys(before.routing.names).filter(id=>!before.groups[id]&&!before.routing.chains[id]&&after.routing.names[id])
   const same = Object.fromEntries(faces.map(id=>[id,[]]))
   compare('Интерфейс',same,same)
   compare('Цепочка',before.routing.chains,after.routing.chains)
@@ -497,6 +499,7 @@ function App() {
   const trafficTouched=useRef(false)
   const [manual,record]=useState({})
   const [historyOpen,showHistory]=useState(false)
+  const [outlet,editOutlet]=useState(null)
   const [settings,configure]=useState(null)
   const [focus,setFocus]=useState(null)
   function jump(page,device,app,appMatch) {
@@ -533,6 +536,7 @@ function App() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [draft])
   function go(id,context=null) {
+    editOutlet(null)
     const target='#'+id
     if(location.hash!==target) {
       history.replaceState({focus:focus?.page==='log'?focus:null},'')
@@ -571,6 +575,7 @@ function App() {
   }
   useEffect(() => {
     function hash() {
+      editOutlet(null)
       P(pageFromHash())
       const part=location.hash.split('/')[1]
       if(pageFromHash()==='log' && part && part!=='apps')filter(f=>({...f,status:logStatus()}))
@@ -625,7 +630,7 @@ function App() {
   const label = formatter(cfg.routing.names)
   const h = d.history,
     okay = d.exits.filter(s => !s.error && (s.probe || d.config.exits[s.id]?.probe))
-  const selected = d.exits.find((s) => s.id === picked?.id),
+  const selected = d.exits.find((s) => s.id === picked?.id && cfg.exits[s.id]),
     row = entry?.frozen ? entry : h.events.find((e) => e.id === entry?.id) || entry
   const choices = [
     ...d.exits.map((e) => ({ value: e.id, label: label(e.id) })),
@@ -653,6 +658,7 @@ function App() {
     N('')
     try {
       const response = await api('config', {
+        exitEdits: cfg.exitEdits,
         routing: cfg.routing,
         health: cfg.health || {},
         reviewed: apply ? confirm?.rev : undefined,
@@ -803,7 +809,10 @@ function App() {
         return <Diagram d={d} selectExit={S} pick={E} label={formatter(d.config.routing.names)}
           {...{size,time,appOf,networkOf,traffic}} filter={updateFilter} list={()=>go('log')} />
       case 'connections':
-        return <ExitList {...{d,manual,reserve,checkExit}} pick={S} />
+        return <>
+          <ExitList {...{d,cfg,manual,reserve,checkExit,editOutlet}} pick={S} />
+          {outlet!==null && <ExitEditor {...{api,cfg,d,patch}} id={outlet} close={()=>editOutlet(null)}/>}
+        </>
       case 'groups':
       case 'chains':
         return <Routing key={section} d={d} cfg={cfg} patch={patch} groupsPage={page==='groups'} />
@@ -868,7 +877,7 @@ function App() {
           </a>
           <div className="version">
             <ShieldCheck size={16} />
-            v{version}
+            v{d.packageVersion||version}
             <Licenses/>
           </div>
         </div>
@@ -894,7 +903,7 @@ function App() {
         <article className={page==='diagram'?'diagramPage':undefined}>
           <div className="heading">
             <h1>{title}</h1>
-            {page==='connections' && (
+            {page==='connections' && <div className="line wrap">
               <Button
                 variant="default"
                 loading={batch}
@@ -904,7 +913,8 @@ function App() {
               >
                 Проверить доступные
               </Button>
-            )}
+              <Button leftSection={<Plus size={17}/>} onClick={()=>editOutlet('')}>Добавить выход</Button>
+            </div>}
             {page==='log' && <SegmentedControl size="sm" value={apps?'apps':'list'} onChange={v=>go(v==='apps'?'log/apps':'log')}
               data={[{value:'list',label:'Список'},{value:'apps',label:'Приложения'}]}/>}
           </div>
@@ -921,9 +931,10 @@ function App() {
         {settings==='server' && <ServerSettings d={d} refresh={refresh} done={()=>configure(null)}/>}
         {settings==='ssh' && <SSHReturn status={d.sshReturn} api={api} refresh={refresh} Box={Box} Facts={Facts}/>}
         {settings==='about' && <Facts items={[
-          ['Узел',d.host],['Версия','MultiPassport '+version],['Транспорт','TCP и UDP · IPv4 и IPv6'],
+          ['Узел',d.host],['Версия','MultiPassport '+(d.packageVersion||version)],['Транспорт','TCP и UDP · IPv4 и IPv6'],
           ['Запуск',new Date(d.since).toLocaleString('ru-RU')],['Ревизия',d.revision?.slice(0,12)]
         ]}/>}
+        {settings==='about' && d.packageVersion && <ServerUpdates api={api} dirty={!!draft}/>}
         {settings==='timeout' && <TimeoutEditor cfg={cfg} save={timeoutSeconds=>{patch({timeoutSeconds});configure(null)}}/>}
       </Drawer>
       <Drawer
@@ -1064,12 +1075,19 @@ function TrafficTools({traffic,filter,d,go}) {
   </>
 }
 
-function ExitList({d,manual,reserve,checkExit,pick}) {
+function ExitList({d,cfg,manual,reserve,checkExit,pick,editOutlet}) {
   const label=useLabel()
   return <section className="box exitList">
     <div className="exitLine listHead"><span>Выход</span><span>Фактический путь</span><span>Проверка</span><span>Время</span><span/></div>
-    {d.exits.map(s=>{
-      const e=d.config.exits[s.id], monitor=d.health?.states?.[s.id]
+    {Object.entries(cfg.exits).map(([id,e])=>{
+      const s=d.exits.find(row=>row.id===id)
+      const edit=<Mini i={Pencil} title={'Изменить выход · '+label(id)} onClick={()=>editOutlet(id)}/>
+      if(!s)return <div className="exitLine" key={id}>
+        <div className="line"><Glyph i={icon(id,e)}/><b>{label(id)}</b></div>
+        <span>{e.device||e.address||'VPN'}</span><span>В черновике</span><span/>
+        <div className="line end">{edit}</div>
+      </div>
+      const monitor=d.health?.states?.[s.id]
       const last=manual[s.id]
       const recent=last && (last.pending || last.checked>=(monitor?.checked||0))
       const stamp=recent?last.checked:monitor?.checked
@@ -1083,10 +1101,13 @@ function ExitList({d,manual,reserve,checkExit,pick}) {
           {reserve?.id===s.id && <small>{reserve.switching?'Смена транспорта':reserve.reserve?'Резервный путь':'Основной путь'}</small>}</div>
         <span className={failed?'vpnError':stamp?'checkOK':'quiet'}>{result}</span>
         <span className="quiet">{stamp?time(stamp):'—'}</span>
-        <Button size="xs" variant="default" loading={last?.pending} disabled={!!s.error||!(s.probe||e.probe)} onClick={()=>checkExit(s)}>Проверить</Button>
+        <div className="line end">
+          <Button size="xs" variant="default" loading={last?.pending} disabled={!!s.error||!(s.probe||e.probe)} onClick={()=>checkExit(s)}>Проверить</Button>
+          {edit}
+        </div>
       </div>
     })}
-    {!d.exits.length&&<Empty>Нет настроенных выходов</Empty>}
+    {!Object.keys(cfg.exits).length&&<Empty>Нет настроенных выходов</Empty>}
   </section>
 }
 
@@ -1142,7 +1163,7 @@ function ServerOptions({d,cfg,configure}) {
     ...(d.pairEnabled && d.serverInfo ? [['server','Подключение клиентов',[d.serverInfo.name,d.pairAddress,d.serverInfo.external].filter(Boolean).join(' · ')]]:[]),
     ['timeout','Тайм-аут выхода',cfg.timeoutSeconds+' с'],
     ['ssh','Обратный маршрут SSH',!ssh?.available?'Нет связи':ssh.enabled?'TCP '+ssh.port+(ssh.active?' · Активен':' · Ожидание'):ssh.configured?'Выключен':'Не настроен'],
-    ['about','О сервере','MultiPassport '+version],
+    ['about','О сервере','MultiPassport '+(d.packageVersion||version)],
   ]
   return <section className="box settingsList">
     {items.map(([id,name,value])=><button key={id} className="plain" onClick={()=>configure(id)}>

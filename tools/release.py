@@ -42,7 +42,12 @@ def notes(repo: str, tag: str, installer: str, key: str) -> str:
                 f"""curl -qfsSL --proto '=https' --proto-redir '=https' '{script}' -o "$f"; """
                 f"""echo "{installer}  $f" | sha256sum -c -; bash "$f" {flag})""")
 
+    upgrade = ""
+    if tag == "v2.3.0-rc.2":
+        upgrade = f"""В панели появился редактор выходов VPN и проверка обновлений сервера. С rc.1 обновите DEB [по инструкции]({url}/blob/{tag}/docs/setup.ru.md#обновление-и-удаление), затем выполните `multipassport enable-updates`. Команды ниже предназначены для новой установки.
+"""
     return f"""## MultiPassport Server {tag}
+{upgrade}
 
 Ubuntu и Pop!_OS от 22.04 · amd64 и arm64. Для первой установки в терминале нужны curl, ca-certificates, OpenSSL и sudo. Выполните одну команду под обычным пользователем.
 

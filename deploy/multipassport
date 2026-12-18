@@ -1,2 +1,5 @@
 #!/bin/sh
+case "${1:-}" in
+  update|enable-updates) exec /usr/bin/python3 -IB /usr/lib/multipassport/release_update.py "$@" ;;
+esac
 exec /usr/bin/python3 -IB /usr/lib/multipassport/first_run.py "$@"

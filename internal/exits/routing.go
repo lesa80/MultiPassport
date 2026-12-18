@@ -202,11 +202,11 @@ func (c Config) Plan() (map[string]Parent, error) {
 			}
 			seen[id] = true
 			if i > 0 {
-				if e.Transport == "" || e.HTTPProxy != "" || e.GatewayHost != "" && prev != e.Transport {
+				if e.Transport == "" || e.HTTPProxy != "" || e.GatewayClient != "" && prev != e.Transport {
 					return nil, fmt.Errorf("«%s» — транспорт %s закреплён службой", r.Names[key], r.Names[id])
 				}
 				if used[key] && (id != pair.ID || key == pair.Selected(c)) {
-					p := Parent{prev, medium == "wifi" && e.GatewayHost == ""}
+					p := Parent{prev, medium == "wifi" && e.GatewayClient == ""}
 					if old, ok := plan[id]; ok {
 						p.WiFiOnly = p.WiFiOnly && old.WiFiOnly
 					}

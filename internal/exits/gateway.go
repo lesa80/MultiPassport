@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+const NGateConnection = "NGate VPN Tunnel ({device})"
+const NGateClient = "/opt/cprongate/ngateclient"
 const GatewayTable = "51874"
 
 var dnsLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
@@ -100,7 +102,9 @@ func (e Exit) clientPath(ctx context.Context, allowed []string, all []Link) (str
 			Table  string `json:"table"`
 			Device string `json:"dev"`
 		}
-		if json.Unmarshal(out, &routes) != nil || len(routes) != 1 || routes[0].Table != GatewayTable {
+		// With a managed gateway the dedicated table is mandatory.
+		// Otherwise establishedPath still checks both the source and physical NIC.
+		if json.Unmarshal(out, &routes) != nil || len(routes) != 1 || (e.GatewayHost != "" && routes[0].Table != GatewayTable) {
 			return "", fmt.Errorf("нет прямого маршрута MultiPassport к %s", remote)
 		}
 		return routes[0].Device, nil

@@ -24,9 +24,13 @@ flowchart LR
 
 ## Ubuntu and Pop!_OS
 
-Open the [server release candidate](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.1) and copy one command from its release notes. Run it in Bash as the service user on Ubuntu or Pop!_OS 22.04+ (amd64 or arm64). Choose `--desktop` for the graphical wizard, `--headless` for SSH or `--check` to verify the download without installing. The installer verifies the signed manifest and matching DEB before requesting sudo. LAN or Wi-Fi is sufficient.
+Open the [server release candidate](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.2) and copy one command from its release notes. Run it in Bash as the service user on Ubuntu or Pop!_OS 22.04+ (amd64 or arm64). Choose `--desktop` for the graphical wizard, `--headless` for SSH or `--check` to verify the download without installing. The installer verifies the signed manifest and matching DEB before requesting sudo. LAN or Wi-Fi is sufficient.
 
 To build from source, create a local DEB on Linux with `make deb`. See the [setup guide](docs/setup.ru.md) for prerequisites, independent verification, first pairing and upgrades. Maintainers can [prepare a draft](docs/server-release.ru.md) separately.
+
+In the current source build, open **Выходы → Добавить выход** as an administrator to discover installed VPN services or bind a tunnel by interface name or IPv4. Review the draft, then assign the new chain to a group to route traffic. See the [VPN setup guide](README.ru.md#как-добавить-vpn).
+
+For DEB installations from rc.2, use `multipassport update --check` or **Настройки → О сервере**. See the [upgrade guide](docs/setup.ru.md#обновление-из-github-releases-с-rc2) for first-time authorization and recovery.
 
 ## Client installers
 

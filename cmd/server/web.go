@@ -65,18 +65,21 @@ func newConsole(cfg exits.Config, path string, guard *pathGuard) (*console, erro
 func (c *console) config() exits.Config { c.mu.RLock(); defer c.mu.RUnlock(); return c.cfg }
 
 type changes struct {
-	ServerInfo *serverInfo                   `json:"serverInfo,omitempty"`
-	SSHReturn  *sshReturnCommand             `json:"sshReturn,omitempty"`
-	Health     map[string]exits.HealthPolicy `json:"health,omitempty"`
-	Routing    *exits.Routing                `json:"routing,omitempty"`
-	Transports map[string]transportEdit      `json:"transports,omitempty"`
-	Reviewed   string                        `json:"reviewed,omitempty"`
-	Revision   string                        `json:"revision"`
-	Rules      []exits.Rule                  `json:"rules"`
-	Groups     map[string][]string           `json:"groups"`
-	Timeout    int                           `json:"timeoutSeconds"`
-	Probes     map[string]string             `json:"probes"`
-	Apply      bool                          `json:"apply"`
+	Release       *releaseRequest               `json:"release,omitempty"`
+	DiscoverExits bool                          `json:"discoverExits,omitempty"`
+	ExitEdits     map[string]exitEdit           `json:"exitEdits,omitempty"`
+	ServerInfo    *serverInfo                   `json:"serverInfo,omitempty"`
+	SSHReturn     *sshReturnCommand             `json:"sshReturn,omitempty"`
+	Health        map[string]exits.HealthPolicy `json:"health,omitempty"`
+	Routing       *exits.Routing                `json:"routing,omitempty"`
+	Transports    map[string]transportEdit      `json:"transports,omitempty"`
+	Reviewed      string                        `json:"reviewed,omitempty"`
+	Revision      string                        `json:"revision"`
+	Rules         []exits.Rule                  `json:"rules"`
+	Groups        map[string][]string           `json:"groups"`
+	Timeout       int                           `json:"timeoutSeconds"`
+	Probes        map[string]string             `json:"probes"`
+	Apply         bool                          `json:"apply"`
 }
 
 func writeAtomic(path string, data []byte) error {
@@ -130,6 +133,9 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 	}
 	if cfg.Routing != nil && ch.Routing == nil {
 		return exits.Config{}, errors.New("обновите панель для работы с цепочками")
+	}
+	if err := c.editExits(cfg, ch); err != nil {
+		return exits.Config{}, err
 	}
 	if ch.Routing != nil {
 		if len(ch.Transports) > 0 {
@@ -353,7 +359,7 @@ func (c *console) state(ctx context.Context) (map[string]any, error) {
 		status := c.route.Status()
 		peer = &status
 	}
-	return map[string]any{"health": c.health.snapshot(cfg), "peerRoute": peer, "devices": devices, "clients": clients, "pairEnabled": primary != "", "pairAddress": primary, "serverInfo": info, "host": c.hostname, "since": c.since, "revision": cfg.Revision(), "config": cfg.Migrate(nil), "media": exits.PhysicalMedia(ctx), "exits": states, "dns": dns, "history": c.history.snapshot()}, nil
+	return map[string]any{"packageVersion": packageVersion(), "health": c.health.snapshot(cfg), "peerRoute": peer, "devices": devices, "clients": clients, "pairEnabled": primary != "", "pairAddress": primary, "serverInfo": info, "host": c.hostname, "since": c.since, "revision": cfg.Revision(), "config": cfg.Migrate(nil), "media": exits.PhysicalMedia(ctx), "exits": states, "dns": dns, "history": c.history.snapshot()}, nil
 }
 
 func (c *console) manage(ctx context.Context, id, action string, apply bool, revision string) (string, error) {
@@ -491,7 +497,11 @@ func (c *console) panel(w http.ResponseWriter, r *http.Request, actor registrati
 	case "POST /api/config":
 		var ch changes
 		if err = decode(w, r, &ch); err == nil {
-			if ch.ServerInfo != nil && ch.Apply {
+			if ch.Release != nil {
+				out, err = releaseCommand(r.Context(), *ch.Release, ch.Apply)
+			} else if ch.DiscoverExits {
+				out = discoverExits(r.Context())
+			} else if ch.ServerInfo != nil && ch.Apply {
 				out, err = c.updateInfo(*ch.ServerInfo)
 			} else if ch.SSHReturn != nil {
 				out, err = c.changeSSHReturn(r.Context(), ch)

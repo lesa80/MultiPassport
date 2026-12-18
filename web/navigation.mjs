@@ -54,8 +54,16 @@ export function changeList(before,after) {
       } else changes.push(label+' · '+(after.routing.names[id]||before.routing.names[id]||id)+(b?.[id]?'':' · удалить'))
     }
   }
-  for(const id of Object.keys(after.exits)) {
-    if(before.exits[id].probe!==after.exits[id].probe)details.push('Контрольный сайт · '+after.routing.names[id]+' → '+after.exits[id].probe)
+  for(const id of new Set([...Object.keys(before.exits),...Object.keys(after.exits)])) {
+    const prev=before.exits[id],next=after.exits[id]
+    const name=after.routing.names[id]||before.routing.names[id]
+    const binding=e=>[e.device,e.address,e.peer].filter(Boolean).join(' · ')
+    if(!next)details.push('Удалить выход · '+name)
+    else if(!prev)details.push(['Добавить выход',name,binding(next),next.probe].filter(Boolean).join(' · '))
+    else {
+      if(binding(prev)!==binding(next))details.push('Привязка · '+name+' · '+binding(prev)+' → '+binding(next))
+      if(prev.probe!==next.probe)details.push('Контрольный сайт · '+name+' → '+next.probe)
+    }
   }
   for(const [k,name] of [['defaultGroups','Общая очередь'],['failover','Резервный транспорт'],['notify','Уведомления']])
     if(changed(before.routing[k],after.routing[k]))changes.push(name)
