@@ -108,3 +108,80 @@ func TestQueueSectionsKeepExplicitRoutes(t *testing.T) {
 		t.Fatal("unknown disabled")
 	}
 }
+
+func TestDelegatedSectionsDoNotChangeExplicitRoutes(t *testing.T) {
+	cfg := exits.Config{
+		Groups:  map[string][]string{"home": {"lan"}, "office": {"work"}, "vpn": {"tun"}},
+		Routing: &exits.Routing{DefaultGroups: []string{"home", "vpn"}},
+		Rules:   []exits.Rule{{Match: "wiki.example.org", Via: "office", FallbackGroups: []string{"home"}}, {Match: "auto.example.org", Via: "auto"}},
+	}
+	for _, own := range [][]string{nil, {"home", "vpn"}} {
+		r := registration{ID: "Tablet", Public: "home", DeviceQueue: own, LocalGroups: true, Settings: &device.ClientSettings{Scope: "full", UDP: "all", IPv6: true}}
+		g := gateway{profile: r.profile()}
+		before := g.session(cfg)
+		r.LocalSections = true
+		g.profile = r.profile()
+		s := g.session(cfg)
+		if !slices.Equal(before.DefaultQueue, s.DefaultQueue) || !slices.Equal(s.QueueGroups, []string{"home", "vpn", "office"}) || len(s.Outside) != 0 || len(s.Groups) != 3 || s.Groups[1].ID != "office" || s.Revision != before.Revision || s.RulesRevision == before.RulesRevision {
+			t.Fatal(s)
+		}
+		if _, err := s.ClientQueue(before.RulesRevision + ":1"); err == nil {
+			t.Fatal("stale header accepted")
+		}
+		for _, network := range []string{"tcp4", "tcp6", "udp4", "udp6"} {
+			for _, step := range []struct{ order, off, via string }{
+				{"", "", "home"}, {"1,0,2", "", "office"}, {"1,0,2", "1", "home"}, {"1,0,2", "", "office"}, {"0,2", "1", "home"}, {"-", "", ""}, {"", "", "home"},
+			} {
+				header := func(ids string) string {
+					if ids == "" {
+						return ""
+					}
+					return s.RulesRevision + ":" + ids
+				}
+				for _, name := range []string{"example.net", "auto.example.org", "wiki.example.org"} {
+					target, ok := g.profile.effective(cfg).selectNetwork(name+":443", "Browser", network)
+					if !ok {
+						t.Fatal(name, network)
+					}
+					_, code, err := g.applyQueue(&target, cfg, header(step.order), header(step.off))
+					if name == "wiki.example.org" {
+						if err != nil || target.Via != "office" || !slices.Equal(target.FallbackGroups, []string{"home"}) {
+							t.Fatal("explicit route changed", network, step, target, err)
+						}
+					} else if step.via == "" {
+						if code != 403 {
+							t.Fatal("empty override should close queue", code)
+						}
+					} else if err != nil || target.Via != step.via {
+						t.Fatal(network, name, step, target, err)
+					}
+				}
+			}
+		}
+		for _, block := range []func(*registration){
+			func(d *registration) { d.LocalGroups = false },
+			func(d *registration) { d.LocalSections = false },
+			func(d *registration) { d.RulesOnly = []string{"office"} },
+			func(d *registration) {
+				d.InterfaceAccess = &interfaceAccess{Queue: []string{"home", "vpn"}, RulesOnly: []string{"office"}}
+			},
+			func(d *registration) { d.InterfaceAccess = &interfaceAccess{Queue: []string{"home", "vpn"}} },
+			func(d *registration) { d.DeviceQueue = []string{} },
+			func(d *registration) {
+				d.DeviceQueue = []string{"home", "vpn"}
+				d.QueueOff = map[string]int{"office": 0}
+			},
+		} {
+			d := r
+			block(&d)
+			g.profile = d.profile()
+			locked := g.session(cfg)
+			if slices.Contains(locked.QueueGroups, "office") || slices.ContainsFunc(locked.Groups, func(g device.Group) bool { return g.ID == "office" }) {
+				t.Fatal("forbidden group", locked)
+			}
+			if _, err := locked.ClientQueue(s.RulesRevision + ":1"); err == nil {
+				t.Fatal("old permissions still valid")
+			}
+		}
+	}
+}

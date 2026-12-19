@@ -37,6 +37,7 @@ type registration struct {
 	InterfaceAccess *interfaceAccess       `json:"interfaceAccess,omitempty"`
 	TUN             bool                   `json:"tun,omitempty"`
 	RulesOnly       []string               `json:"rulesOnly,omitempty"`
+	LocalSections   bool                   `json:"localSections,omitempty"`
 	LocalGroups     bool                   `json:"localGroups"`
 	Settings        *device.ClientSettings `json:"settings,omitempty"`
 	ExternalOnly    bool                   `json:"externalOnly,omitempty"`
@@ -106,7 +107,7 @@ func (r registration) profile() enrollment {
 	if queue == nil && !r.UseShared && r.InterfaceAccess != nil {
 		queue = append([]string{}, r.InterfaceAccess.Queue...)
 	}
-	return enrollment{serial: r.Serial, queue: queue, queueOff: r.QueueOff, access: r.InterfaceAccess, tun: r.tunAllowed(), settings: r.Settings, Device: r.ID, Source: r.Source, Listen: r.Listen, Checks: r.Checks, BindingRevision: r.Revision, PublicTCP: r.Public, allowPrivate: r.Private, localGroups: r.LocalGroups, rulesOnly: r.RulesOnly, managed: true, external: r.External, externalOnly: r.ExternalOnly, externalPanel: r.ExternalPanel}
+	return enrollment{serial: r.Serial, queue: queue, queueOff: r.QueueOff, access: r.InterfaceAccess, tun: r.tunAllowed(), settings: r.Settings, Device: r.ID, Source: r.Source, Listen: r.Listen, Checks: r.Checks, BindingRevision: r.Revision, PublicTCP: r.Public, allowPrivate: r.Private, localGroups: r.LocalGroups, localSections: r.LocalSections, rulesOnly: r.RulesOnly, managed: true, external: r.External, externalOnly: r.ExternalOnly, externalPanel: r.ExternalPanel}
 }
 func (b *registry) profiles(cfg exits.Config, records map[string]registration) ([]enrollment, error) {
 	result := slices.Clone(b.legacy)
@@ -231,7 +232,7 @@ type clientChange struct {
 	AccessRevision                        string
 	TUN                                   *bool
 	RulesOnly                             []string
-	LocalGroups                           *bool
+	LocalGroups, LocalSections            *bool
 	Network                               string
 	Settings                              *device.ClientSettings
 	Action, ID, Label, Source, Role       string
@@ -294,6 +295,9 @@ func (c *console) manageClient(q clientChange) (any, error) {
 		r.QueueOff = maps.Clone(q.QueueOff)
 		r.UseShared = q.UseShared && r.InterfaceAccess != nil
 		r.LocalGroups = *q.LocalGroups
+		if q.LocalSections != nil {
+			r.LocalSections = *q.LocalSections
+		}
 	case "create", "edit":
 		if q.Role != "" {
 			r.Role = q.Role
@@ -429,6 +433,9 @@ func (c *console) manageClient(q clientChange) (any, error) {
 		pending = invitation{hash, time.Now().Add(10 * time.Minute)}
 		result["code"] = code
 		result["expires"] = pending.until.UnixMilli()
+	}
+	if !r.LocalGroups {
+		r.LocalSections = false
 	}
 	r.Serial++
 	next[r.ID] = r
