@@ -85,4 +85,63 @@ func TestCatalogSelectAndRefresh(t *testing.T) {
 	if err != nil || string(g) != local {
 		t.Fatal("changed groups")
 	}
+	if err := RemoveServer(root, id); err != nil {
+		t.Fatal(err)
+	}
+	if SelectedDir(root) != root || len(SavedServers(root)) != 1 {
+		t.Fatal("inactive removal changed selection")
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "group-switches.json")); err != nil || string(data) != local {
+		t.Fatal("active preferences changed")
+	}
+}
+
+func TestForgetLocalServer(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "device")
+	other := hex.EncodeToString(make([]byte, 32))
+	second := filepath.Join(catalog(root), other)
+	for _, p := range []string{root, second} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+		key := filepath.Join(p, "identity.pem")
+		if err := Generate(key, true); err != nil {
+			t.Fatal(err)
+		}
+		cert, err := Public(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for file, data := range map[string][]byte{"server.crt": cert, "endpoint": []byte("example.org:443"), "group-switches.json": []byte("{}")} {
+			if err = os.WriteFile(filepath.Join(p, file), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "unrelated"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", "../device", "selected"} {
+		if RemoveServer(root, id) == nil {
+			t.Fatal("unsafe ID")
+		}
+	}
+	if err := RemoveServer(root, "original"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "unrelated")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "identity.pem")); !os.IsNotExist(err) {
+		t.Fatal("identity left")
+	}
+	if SelectedDir(root) != second || len(SavedServers(root)) != 1 {
+		t.Fatal("selection")
+	}
+	if err := RemoveServer(root, other); err != nil {
+		t.Fatal(err)
+	}
+	if len(SavedServers(root)) != 0 || SelectedDir(root) != root {
+		t.Fatal("last removal")
+	}
 }

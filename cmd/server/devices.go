@@ -35,6 +35,7 @@ type grant struct {
 	App     string `json:"app,omitempty"`
 }
 type enrollment struct {
+	queueOff                                                              map[string]int
 	serial                                                                uint64
 	queue                                                                 []string
 	access                                                                *interfaceAccess
@@ -82,6 +83,14 @@ func (e enrollment) validate(cfg exits.Config) error {
 	for i, id := range e.queue {
 		if cfg.Groups[id] == nil || !e.access.permits(id) || slices.Contains(e.queue[:i], id) || slices.Contains(e.rulesOnly, id) {
 			return fmt.Errorf("%s — проверьте интерфейсы в очереди устройства", e.Device)
+		}
+	}
+	if err := cfg.ValidateQueueOff(e.queueOff, e.queue); err != nil {
+		return err
+	}
+	for id := range e.queueOff {
+		if e.queue == nil || !e.access.permits(id) || slices.Contains(e.rulesOnly, id) {
+			return errors.New("отключать можно только доступный интерфейс своей очереди")
 		}
 	}
 	if err := e.access.validate(cfg); err != nil {
@@ -272,11 +281,30 @@ func (g *gateway) session(c exits.Config) device.Session {
 		s.Groups = append(s.Groups, device.Group{ID: id, Name: name})
 	}
 	sort.Slice(s.Groups, func(i, j int) bool { return s.Groups[i].ID < s.Groups[j].ID })
+	// Display-only IDs must never be accepted as routing or exclusion indices.
+	if enabled && queued && c.Routing != nil {
+		off := e.queueOff
+		if e.queue == nil {
+			off = c.Routing.QueueOff
+		}
+		for id := range c.Groups {
+			if !e.access.permits(id) || slices.Contains(s.DefaultQueue, id) {
+				continue
+			}
+			name := c.Routing.Names[id]
+			if name == "" {
+				name = id
+			}
+			_, disabled := off[id]
+			s.Outside = append(s.Outside, device.OutsideGroup{ID: id, Name: name, Disabled: disabled})
+		}
+		sort.Slice(s.Outside, func(i, j int) bool { return s.Outside[i].ID < s.Outside[j].ID })
+	}
 	if queued {
 		s.QueueGroups = append([]string{}, s.DefaultQueue...)
 	}
 	if len(e.Grants) == 0 {
-		data, _ := json.Marshal([]any{grants, e.tun, e.Checks, policy.PublicTCP, policy.publicFallbacks, s.Groups, s.Targets, s.AllowPrivate, s.DefaultQueue, s.QueueGroups, s.QueueOnly})
+		data, _ := json.Marshal([]any{grants, e.tun, e.Checks, policy.PublicTCP, policy.publicFallbacks, s.Groups, s.Targets, s.AllowPrivate, s.DefaultQueue, s.QueueGroups, s.QueueOnly, s.Outside})
 		s.RulesRevision = fmt.Sprintf("%x", sha256.Sum256(data))
 	}
 	return s

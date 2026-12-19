@@ -7,6 +7,7 @@ import SwiftUI
 struct ClientPolicy: Decodable {
     let binding: String?
     let groups: [ClientGroup]?
+    var outside: [ClientGroup]? = nil
     let defaultQueue: [String]?
     let queueGroups: [String]?
     var queueOnly: Bool? = nil
@@ -90,6 +91,7 @@ struct TUNReport: Decodable {
         preferences.disconnect()
         binding = ""
         groups = []
+        outside = []
         excluded = []
         order = GroupOrder(allowed:[],custom:nil)
         switchProblem = ""
@@ -98,6 +100,7 @@ struct TUNReport: Decodable {
         remote = false
     }
     private var binding = ""
+    @Published private(set) var outside: [ClientGroup] = []
     @Published private(set) var groups: [ClientGroup] = []
     @Published private(set) var order = GroupOrder(allowed:[],custom:nil)
     @Published private(set) var excluded: Set<String> = [] {
@@ -115,6 +118,7 @@ struct TUNReport: Decodable {
         queueOnly = policy.queueOnly == true
         binding = policy.binding ?? ""
         groups = binding.isEmpty ? [] : policy.groups ?? []
+        outside = binding.isEmpty ? [] : policy.outside ?? []
         do {
             let ids = Set(groups.map(\.id))
             let recommended = (policy.defaultQueue ?? []).filter(ids.contains)
@@ -130,7 +134,15 @@ struct TUNReport: Decodable {
     }
 
     func moveGroup(_ id: String, to index: Int?) {
-        setOrder(order.moving(id,to:index))
+        guard !binding.isEmpty, order.allowed.contains(id) else { return }
+        let next = order.moving(id,to:index)
+        let on = excluded.subtracting([id])
+        do {
+            try switches.save(on, order:next, for:binding)
+            order = next
+            excluded = on
+            switchProblem = ""
+        } catch { switchProblem = "Не удалось переместить интерфейс." }
     }
 
     func resetOrder() {

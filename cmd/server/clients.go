@@ -30,6 +30,7 @@ import (
 func (r registration) tunAllowed() bool { return r.TUN || len(r.Checks) > 0 }
 
 type registration struct {
+	QueueOff map[string]int `json:"queueOff,omitempty"`
 	// A nil queue inherits. A non-nil empty queue is deliberately closed.
 	DeviceQueue     []string               `json:"deviceQueue"`
 	UseShared       bool                   `json:"useShared,omitempty"` // explicit reset of a pre-queues binding
@@ -105,7 +106,7 @@ func (r registration) profile() enrollment {
 	if queue == nil && !r.UseShared && r.InterfaceAccess != nil {
 		queue = append([]string{}, r.InterfaceAccess.Queue...)
 	}
-	return enrollment{serial: r.Serial, queue: queue, access: r.InterfaceAccess, tun: r.tunAllowed(), settings: r.Settings, Device: r.ID, Source: r.Source, Listen: r.Listen, Checks: r.Checks, BindingRevision: r.Revision, PublicTCP: r.Public, allowPrivate: r.Private, localGroups: r.LocalGroups, rulesOnly: r.RulesOnly, managed: true, external: r.External, externalOnly: r.ExternalOnly, externalPanel: r.ExternalPanel}
+	return enrollment{serial: r.Serial, queue: queue, queueOff: r.QueueOff, access: r.InterfaceAccess, tun: r.tunAllowed(), settings: r.Settings, Device: r.ID, Source: r.Source, Listen: r.Listen, Checks: r.Checks, BindingRevision: r.Revision, PublicTCP: r.Public, allowPrivate: r.Private, localGroups: r.LocalGroups, rulesOnly: r.RulesOnly, managed: true, external: r.External, externalOnly: r.ExternalOnly, externalPanel: r.ExternalPanel}
 }
 func (b *registry) profiles(cfg exits.Config, records map[string]registration) ([]enrollment, error) {
 	result := slices.Clone(b.legacy)
@@ -223,6 +224,7 @@ func loadClients(path string, cfg exits.Config, files []string, profiles []enrol
 
 type clientChange struct {
 	DeviceQueue                           []string
+	QueueOff                              map[string]int
 	UseShared                             bool
 	InterfaceAccess                       *interfaceAccess
 	InheritAccess                         bool
@@ -289,6 +291,7 @@ func (c *console) manageClient(q clientChange) (any, error) {
 			return nil, errors.New("обновите список интерфейсов и укажите порядок")
 		}
 		r.DeviceQueue = slices.Clone(q.DeviceQueue)
+		r.QueueOff = maps.Clone(q.QueueOff)
 		r.UseShared = q.UseShared && r.InterfaceAccess != nil
 		r.LocalGroups = *q.LocalGroups
 	case "create", "edit":

@@ -1,6 +1,8 @@
 # MultiPassport
 
-In rc.4, open **Помощь** in any panel section to view the corresponding built-in guide in a new tab. Add a device without a routing diagram. Manage the shared queue and per-device overrides under **Queues**. Disabling a queue entry preserves explicit routes and their fallback order. See the [setup guide](docs/setup.ru.md).
+In rc.5, move interfaces between the queue, rules-only and disabled sections. Both clients can remove a saved server locally.
+
+Open **Помощь** in any panel section to view the corresponding built-in guide in a new tab. Add a device without a routing diagram. Manage the shared queue and per-device overrides under **Queues**. Disabling a queue entry preserves explicit routes and their fallback order. See the [setup guide](docs/setup.ru.md).
 
 The server detects live VPN gateways for new systemd-bound tunnels using a physical uplink. Review detected addresses in **Системные маршруты**, enter a gateway manually or disable the route. Existing profiles retain their routing settings.
 
@@ -8,7 +10,7 @@ The server detects live VPN gateways for new systemd-bound tunnels using a physi
 
 MultiPassport routes traffic from a Mac or an Android phone through a Linux server you control. Optionally install VPN software on the server and assign destinations or applications to ordered connections. Clients can also keep selected traffic on the device.
 
-**Status** • Pre-release source tree. This tree targets server 2.3.0, macOS build 37 and Android build 17. The server candidate is v2.3.0-rc.4. Both clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. Private signing keys and production VPN profiles are excluded.
+**Status** • Pre-release source tree. This tree targets server 2.3.0, macOS build 38 and Android build 18. The server candidate is v2.3.0-rc.5. Both clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. Private signing keys and production VPN profiles are excluded.
 
 ![Server connection map with three exits and seven example destinations](docs/images/console.png)
 
@@ -36,7 +38,7 @@ A clean installation of rc.3 has no destination rules. To use the shared queue, 
 
 ## Ubuntu and Pop!_OS
 
-Open the [server release candidate](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.4) and copy one command from its release notes. Run it in Bash as the service user on Ubuntu or Pop!_OS 22.04+ (amd64 or arm64). Choose `--desktop` for the graphical wizard, `--headless` for SSH or `--check` to verify the download without installing. The installer verifies the signed manifest and matching DEB before requesting sudo. LAN or Wi-Fi is sufficient.
+Open the [server release candidate](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.5) and copy one command from its release notes. Run it in Bash as the service user on Ubuntu or Pop!_OS 22.04+ (amd64 or arm64). Choose `--desktop` for the graphical wizard, `--headless` for SSH or `--check` to verify the download without installing. The installer verifies the signed manifest and matching DEB before requesting sudo. LAN or Wi-Fi is sufficient.
 
 To build from source, create a local DEB on Linux with `make deb`. See the [setup guide](docs/setup.ru.md) for prerequisites, independent verification, first pairing and upgrades. Maintainers can [prepare a draft](docs/server-release.ru.md) separately.
 
@@ -46,7 +48,7 @@ For DEB installations from rc.2, use `multipassport update --check` or **Нас�
 
 ## Client installers
 
-[macOS 15+ · Apple Silicon · Preview 37](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-37) · [Android 10+ · ARM64 · APK 17](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-17)
+[macOS 15+ · Apple Silicon · Preview 38](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-38) · [Android 10+ · ARM64 · APK 18](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-18)
 
 The Mac preview includes a detached project signature for the checksum manifest. It has no Apple Developer ID signature or notarization. macOS may block installation. Android uses the permanent release certificate. Before moving from a pilot build, arrange a new invitation and keep another way to access the server.
 

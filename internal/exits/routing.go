@@ -11,7 +11,10 @@ import (
 
 // Groups contain chain IDs in the new format. Labels never take part in
 // matching. A physical exit also supplies two media-specific selectors.
+// QueueOff records the return slot (1-based, 0 for rules only).
+// Disabled IDs never enter DefaultGroups or the route selector.
 type Routing struct {
+	QueueOff      map[string]int       `json:"queueOff,omitempty"`
 	Connections   bool                 `json:"connections,omitempty"`
 	RuleGroups    map[string]RuleGroup `json:"ruleGroups,omitempty"`
 	DefaultGroups []string             `json:"defaultGroups,omitempty"`
@@ -19,6 +22,15 @@ type Routing struct {
 	Failover      string               `json:"failover,omitempty"`
 	Names         map[string]string    `json:"names"`
 	Chains        map[string][]string  `json:"chains"`
+}
+
+func (c Config) ValidateQueueOff(off map[string]int, order []string) error {
+	for id, slot := range off {
+		if c.Groups[id] == nil || slices.Contains(order, id) || slot < 0 || slot > 256 {
+			return fmt.Errorf("проверьте отключённые интерфейсы очереди")
+		}
+	}
+	return nil
 }
 
 func physicalStep(step string) (string, string) {
@@ -122,6 +134,9 @@ func (c Config) Plan() (map[string]Parent, error) {
 	}
 	if len(r.Chains) == 0 || len(r.Chains) > 512 || len(c.Groups) > 256 || len(c.Groups["default"]) == 0 {
 		return nil, fmt.Errorf("нужны цепочки и непустая группа по умолчанию")
+	}
+	if err := c.ValidateQueueOff(r.QueueOff, c.DefaultQueue("default")); err != nil {
+		return nil, err
 	}
 	if q := r.DefaultGroups; q != nil {
 		if len(q) == 0 || len(c.Groups[q[0]]) == 0 {

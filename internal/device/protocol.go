@@ -36,7 +36,14 @@ func (s Session) TUNEnabled() bool {
 	return (s.TUN || len(s.Checks) > 0) && (s.Settings == nil || s.Settings.Scope != "proxy")
 }
 
+type OutsideGroup struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Disabled bool   `json:"disabled"`
+}
+
 type Session struct {
+	Outside       []OutsideGroup  `json:"outside,omitempty"`
 	TUN           bool            `json:"tun,omitempty"`
 	DNSFamily     bool            `json:"dnsFamily,omitempty"`
 	AndroidV3     bool            `json:"androidV3,omitempty"`

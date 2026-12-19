@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {placeInterface} from './interfaceAccess.mjs'
 import {diagram,states} from './diagram.mjs'
 import {trafficRows,findRule,reservePath,changeList} from './navigation.mjs'
 
@@ -70,4 +71,23 @@ test('one change per domain pair without hiding a separately edited subdomain',(
   const pair={...cfg,rules:[root,mask]}
   assert.deepEqual(changeList(cfg,pair).details,['Добавить · example.org:443 + поддомены · TCP · Все устройства · Сеть'])
   assert.deepEqual(changeList(pair,{...cfg,rules:[root,{...mask,via:'b'}]}).details,['Изменить · .example.org:443 · TCP · Все устройства · VPN'])
+})
+
+test('queue slots survive multiple disables, restores and cross-section moves',()=>{
+  let current={ids:['a','b','c'],off:{}}
+  function place(id,lane,index){
+    current=placeInterface(current.ids,current.off,id,lane,index)
+  }
+  place('a','off')
+  place('b','off')
+  place('d','off')
+  assert.deepEqual(current,{ids:['c'],off:{a:1,b:2,d:0}})
+  place('a','restore')
+  place('d','restore')
+  place('b','restore')
+  assert.deepEqual(current,{ids:['a','b','c'],off:{}})
+  place('b','off')
+  place('b','rules')
+  place('d','queue',1)
+  assert.deepEqual(current,{ids:['a','d','c'],off:{}})
 })

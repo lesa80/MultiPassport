@@ -65,7 +65,7 @@ export function changeList(before,after,clients=[]) {
       if(prev.probe!==next.probe)details.push('Контрольный сайт · '+name+' → '+next.probe)
     }
   }
-  for(const [k,name] of [['defaultGroups','Общая очередь'],['failover','Резервный транспорт'],['notify','Уведомления']])
+  for(const [k,name] of [['defaultGroups','Общая очередь'],['queueOff','Отключённые интерфейсы'],['failover','Резервный транспорт'],['notify','Уведомления']])
     if(changed(before.routing[k],after.routing[k]))changes.push(name)
   if(before.timeoutSeconds!==after.timeoutSeconds)details.push('Тайм-аут · '+after.timeoutSeconds+' с')
   const previous=before.routing.ruleGroups||{},next=after.routing.ruleGroups||{}

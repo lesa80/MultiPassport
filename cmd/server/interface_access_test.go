@@ -75,3 +75,36 @@ func TestInterfaceAccessEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestQueueSectionsKeepExplicitRoutes(t *testing.T) {
+	cfg := exits.Config{
+		Groups:  map[string][]string{"default": {"net"}, "work": {"office"}, "vpn": {"internet"}},
+		Routing: &exits.Routing{DefaultGroups: []string{"default"}, QueueOff: map[string]int{"vpn": 2}},
+		Rules:   []exits.Rule{{Match: "example.org", Via: "vpn", FallbackGroups: []string{"work"}}},
+	}
+	g := gateway{profile: registration{ID: "Phone", Public: "default", LocalGroups: true}.profile()}
+	s := g.session(cfg)
+	if len(s.Groups) != 1 || len(s.Outside) != 2 || s.Outside[0].ID != "vpn" || !s.Outside[0].Disabled || s.Outside[1].Disabled {
+		t.Fatal(s)
+	}
+	if _, err := s.ClientQueue(s.RulesRevision + ":1"); err == nil {
+		t.Fatal("outside group promoted")
+	}
+	target := grant{Via: "vpn", FallbackGroups: []string{"work"}}
+	g.profile.restrict(&target)
+	if target.Via != "vpn" || !slices.Equal(target.FallbackGroups, []string{"work"}) {
+		t.Fatal(target)
+	}
+	g.profile.queue = []string{"vpn"}
+	g.profile.queueOff = map[string]int{"default": 1}
+	own := g.session(cfg)
+	if !slices.Equal(own.DefaultQueue, []string{"vpn"}) || own.Outside[0].ID != "default" || !own.Outside[0].Disabled {
+		t.Fatal(own)
+	}
+	if cfg.ValidateQueueOff(map[string]int{"vpn": 1}, g.profile.queue) == nil {
+		t.Fatal("active and disabled")
+	}
+	if cfg.ValidateQueueOff(map[string]int{"missing": 0}, nil) == nil {
+		t.Fatal("unknown disabled")
+	}
+}

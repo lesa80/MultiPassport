@@ -6,7 +6,7 @@ export const routeText=(cfg,id)=>pathsOf(cfg,id).map(row=>row.map(k=>cfg.routing
 const uses=(rule,id)=>rule.via===id || rule.fallbackGroups?.includes(id)
 export function referenced(cfg,id,d) {
   return id==='default'||cfg.routing.defaultGroups?.includes(id)||Object.values(d.devices||{}).includes(id)||
-    d.clients?.some(c=>c.deviceQueue?.includes(id)||c.rulesOnly?.includes(id)||c.interfaceAccess?.queue?.includes(id)||c.interfaceAccess?.rulesOnly?.includes(id))||cfg.rules.some(r=>uses(r,id))||
+    d.clients?.some(c=>Object.hasOwn(c.queueOff||{},id)||c.deviceQueue?.includes(id)||c.rulesOnly?.includes(id)||c.interfaceAccess?.queue?.includes(id)||c.interfaceAccess?.rulesOnly?.includes(id))||cfg.rules.some(r=>uses(r,id))||
     Object.values(cfg.routing.ruleGroups||{}).some(g=>uses(g,id))
 }
 
@@ -18,6 +18,7 @@ export function connectionEdit(cfg,id,form,d){
     if(referenced(cfg,id,d)) throw Error('Подключение используется. Сначала измените зависимости.')
     delete names[id]
     delete groups[id]
+    if(routing.queueOff){routing.queueOff={...routing.queueOff};delete routing.queueOff[id]}
     if(routing.failover===id){delete routing.failover;delete routing.notify}
     return {routing,groups}
   }

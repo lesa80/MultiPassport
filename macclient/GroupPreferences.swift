@@ -2,6 +2,7 @@ import Foundation
 
 struct ClientGroup: Decodable, Identifiable, Equatable {
     let id, name: String
+    var disabled: Bool? = nil // server-owned rows outside the client queue
 }
 
 // Store stable IDs. A new server group stays out of a customized queue
@@ -74,22 +75,24 @@ struct GroupPreferences {
         return GroupOrder(allowed:allowed,custom:saved?.filter { seen.insert($0).inserted },recommended:recommended)
     }
     func saveOrder(_ order: GroupOrder, for binding: String) throws {
-        var entries = try read()
-        var selection = entries[binding] ?? Selection()
-        guard selection.queue != order.custom else { return }
-        selection.queue = order.custom
-        selection.queueChange = UUID().uuidString
-        entries[binding] = selection
-        try JSONEncoder().encode(entries).write(to:file, options:.atomic)
+        try save(nil, order:order, for:binding)
     }
-    func save(_ excluded: Set<String>, for binding: String) throws {
+
+    // A drag can change order and enable a row together. Publish one snapshot.
+    func save(_ excluded: Set<String>?, order: GroupOrder? = nil, for binding: String) throws {
         var entries = try read()
         var selection = entries[binding] ?? Selection()
-        let changed = excluded.symmetricDifference(selection.disabled)
-        guard !changed.isEmpty else { return }
-        // Do not lose a quick off/on pair between two worker observations.
-        for id in changed { selection.changes[id] = UUID().uuidString }
-        selection.disabled = excluded.sorted()
+        let changed = excluded?.symmetricDifference(selection.disabled) ?? []
+        let reordered = order != nil && order?.custom != selection.queue
+        guard reordered || !changed.isEmpty else { return }
+        if reordered {
+            selection.queue = order?.custom
+            selection.queueChange = UUID().uuidString
+        }
+        if let excluded {
+            for id in changed { selection.changes[id] = UUID().uuidString }
+            selection.disabled = excluded.sorted()
+        }
         entries[binding] = selection
         try JSONEncoder().encode(entries).write(to:file, options:.atomic)
     }

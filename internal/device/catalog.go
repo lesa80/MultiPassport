@@ -150,6 +150,11 @@ func AddServer(ctx context.Context, root, code string, vault KeyStore) error {
 	}
 	id := hex.EncodeToString(pin)
 	dir := filepath.Join(catalog(root), id)
+	if _, err = os.Lstat(dir); err == nil {
+		return errors.New("сервер уже добавлен")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if _, err = os.Lstat(root); os.IsNotExist(err) {
 		dir = root
 		id = "original"
@@ -171,4 +176,80 @@ func AddServer(ctx context.Context, root, code string, vault KeyStore) error {
 		return err
 	}
 	return SelectServer(root, id)
+}
+
+// RemoveServer forgets one local binding. The original directory may also hold
+// application state, so only move the known binding files, never the whole tree.
+func RemoveServer(root, id string) error {
+	if root == "" || (id != "original" && !validID(id)) {
+		return errors.New("неизвестный сервер")
+	}
+	base := catalog(root)
+	if err := os.MkdirAll(base, 0700); err != nil {
+		return err
+	}
+	if fi, err := os.Lstat(base); err != nil || !fi.IsDir() {
+		return errors.New("недоступный каталог серверов")
+	}
+	dir := root
+	if id != "original" {
+		dir = filepath.Join(base, id)
+	}
+	rows := SavedServers(root)
+	row, ok := saved(dir, id, SelectedDir(root) == dir)
+	if !ok {
+		return errors.New("сервер не найден")
+	}
+	tmp, err := os.MkdirTemp(base, ".forget-")
+	if err != nil {
+		return err
+	}
+	var moved []string
+	rollback := func(cause error) error {
+		for _, name := range moved {
+			cause = errors.Join(cause, os.Rename(filepath.Join(tmp, name), filepath.Join(dir, name)))
+		}
+		return errors.Join(cause, os.Remove(tmp))
+	}
+	for _, name := range []string{"endpoint", "identity.pem", "identity.sealed", "server.crt", "server.json", "servers", "group-switches.json"} {
+		from := filepath.Join(dir, name)
+		info, err := os.Lstat(from)
+		if os.IsNotExist(err) && name != "endpoint" {
+			continue
+		}
+		if err != nil {
+			return rollback(err)
+		}
+		if !info.Mode().IsRegular() {
+			return rollback(errors.New("неожиданный тип файла привязки"))
+		}
+		if err = os.Rename(from, filepath.Join(tmp, name)); err != nil {
+			return rollback(err)
+		}
+		moved = append(moved, name)
+	}
+	if row.Selected {
+		if len(rows) == 1 {
+			err = os.Remove(filepath.Join(base, "selected"))
+			if os.IsNotExist(err) {
+				err = nil
+			}
+		} else {
+			err = errors.New("не удалось выбрать другой сервер")
+			for _, other := range rows {
+				if other.ID != id {
+					err = SelectServer(root, other.ID)
+					if err == nil {
+						break
+					}
+				}
+			}
+		}
+		if err != nil {
+			return rollback(err)
+		}
+	}
+	// Only an empty profile directory can be removed.
+	_ = os.Remove(dir)
+	return os.RemoveAll(tmp)
 }

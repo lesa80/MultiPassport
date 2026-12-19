@@ -1,5 +1,11 @@
 # Changes
 
+## 2.3.0-rc.5 · Server release candidate, macOS Preview 38 and Android 18
+
+- Move interfaces between Queue, Rules only and Disabled. Restore disabled interfaces to their previous section. Explicit routes retain their priority.
+- Display restricted interfaces separately without granting access to the queue.
+- Remove a saved server from one device after confirmation. Disconnect before removing the active server. Pairing again requires a new invitation.
+
 ## 2.3.0-rc.4 · Server release candidate, macOS Preview 37 and Android 17
 
 - Open contextual Russian help from every panel section and the first-run wizard. Search the embedded guide and try a sample queue without modifying the server.

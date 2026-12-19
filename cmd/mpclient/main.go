@@ -65,6 +65,8 @@ func run() error {
 		return json.NewEncoder(os.Stdout).Encode(clientupdate.Check(updateChannel, build))
 	case "catalog":
 		return json.NewEncoder(os.Stdout).Encode(device.SavedServers(root))
+	case "remove":
+		return device.RemoveServer(root, flag.Arg(1))
 	case "select":
 		return device.SelectServer(root, flag.Arg(1))
 	}
@@ -102,7 +104,7 @@ func run() error {
 		return err
 	case "policy", "sync", "status", "probe-server", "check", "serve", "panel", "ssh-stdio":
 	default:
-		return errors.New("mpclient [-dir каталог] [-listen 127.0.0.1:порт] init | public | pair | replace | updates сборка | catalog | add | select ID | probe-server адрес | status | check домен:порт | serve | panel | ssh-stdio внешний-порт")
+		return errors.New("mpclient [-dir каталог] [-listen 127.0.0.1:порт] init | public | pair | replace | updates сборка | catalog | add | select ID | remove ID | probe-server адрес | status | check домен:порт | serve | panel | ssh-stdio внешний-порт")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -152,12 +154,13 @@ func run() error {
 		}
 		return out.Encode(struct {
 			*device.ClientSettings
-			Binding      string         `json:"binding"`
-			Groups       []device.Group `json:"groups,omitempty"`
-			DefaultQueue []string       `json:"defaultQueue,omitempty"`
-			QueueOnly    bool           `json:"queueOnly"`
-			QueueGroups  []string       `json:"queueGroups"`
-		}{s.Settings, s.Revision, s.Groups, s.DefaultQueue, s.QueueOnly, s.QueueGroups})
+			Binding      string                `json:"binding"`
+			Groups       []device.Group        `json:"groups,omitempty"`
+			DefaultQueue []string              `json:"defaultQueue,omitempty"`
+			QueueOnly    bool                  `json:"queueOnly"`
+			QueueGroups  []string              `json:"queueGroups"`
+			Outside      []device.OutsideGroup `json:"outside,omitempty"`
+		}{s.Settings, s.Revision, s.Groups, s.DefaultQueue, s.QueueOnly, s.QueueGroups, s.Outside})
 	case "status":
 		return out.Encode(s)
 	case "check":

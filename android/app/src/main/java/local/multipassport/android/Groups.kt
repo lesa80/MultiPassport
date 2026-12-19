@@ -6,7 +6,11 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Group(val id: String, val name: String)
+enum class Lane(val title: String) {
+    QUEUE("Очередь"), RULES("Только для правил"), OFF("Отключённые")
+}
+
+data class Group(val id: String, val name: String, val lockedOff: Boolean = false)
 
 data class Choices(
     val groups: List<Group> = emptyList(),
@@ -23,11 +27,17 @@ data class Choices(
     val active
         get() = queue.filterNot { it in disabled }
 
+    fun lane(id: String) = when {
+        id in disabled || groups.any { it.id == id && it.lockedOff } -> Lane.OFF
+        id in queue -> Lane.QUEUE
+        else -> Lane.RULES
+    }
+
     fun move(id: String, to: Int): Choices {
         if (id !in allowed) return this
         val next = (queue - id).toMutableList()
         if (to >= 0) next.add(to.coerceAtMost(next.size), id)
-        return copy(custom = next)
+        return copy(custom = if (next == queue) custom else next, disabled = disabled - id)
     }
 
     fun toggle(id: String) = copy(disabled = if (id in disabled) disabled - id else disabled + id)
@@ -49,12 +59,17 @@ fun Context.choices(s: JSONObject): Choices {
             val g = items!!.getJSONObject(i)
             Group(g.getString("id"), g.getString("name"))
         }
+    val outside = s.optJSONArray("Outside")
+    val locked = List(outside?.length() ?: 0) { i ->
+        val g = outside!!.getJSONObject(i)
+        Group(g.getString("id"), g.getString("name"), g.optBoolean("disabled"))
+    }
     val defaults = s.optJSONArray("DefaultQueue").strings()
     val allowed = s.optJSONArray("QueueGroups")?.strings() ?: defaults
     val entry = readGroups().optJSONObject(rev)
     val ids = groups.map { it.id }.toSet()
     return Choices(
-        groups,
+        groups + locked,
         allowed.intersect(ids),
         defaults,
         entry?.optJSONArray("queue")?.strings(),

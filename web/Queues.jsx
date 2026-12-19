@@ -1,47 +1,86 @@
 import React,{useState} from 'react'
 import {ActionIcon,Alert,Button,SegmentedControl,Select,Switch,TextInput} from '@mantine/core'
-import {Layers,Monitor,GripVertical,ChevronUp,ChevronDown,X,Plus,Route,Network,Shield,MonitorSmartphone} from 'lucide-react'
-import {customOrder,inheritedOrder,permitted,move} from './interfaceAccess.mjs'
+import {Layers,Monitor,GripVertical,ChevronUp,ChevronDown,Route,Network,Shield,MonitorSmartphone} from 'lucide-react'
+import {customOrder,inheritedOrder,permitted,placeInterface} from './interfaceAccess.mjs'
 import {routeText} from './connections.mjs'
 import './queues.css'
 
-function Sequence({cfg,order,change,client,off=[],toggle}){
-  const names=cfg.routing.names
-  return <div className="qSequence">{order.map((id,i)=>{
-    const label=names[id]||id
-    const Icon=id==='default'?Network:Shield
-    const shift=from=>change(move(order,from,i))
-    return <div className="qSlot" key={id}>
-      <span className="qNumber">{off.includes(id)?'–':order.slice(0,i+1).filter(x=>!off.includes(x)).length}</span>
-      <div className="qTile" draggable={!!change}
-        onDragStart={e=>e.dataTransfer.setData('application/x-mp-order',id)}
-        onDragOver={e=>{if(change)e.preventDefault()}}
-        onDrop={e=>{e.preventDefault();if(change)shift(order.indexOf(e.dataTransfer.getData('application/x-mp-order')))}} >
-        {change&&<GripVertical size={17} className="qGrip"/>}
-        <span className="qIcon"><Icon size={19}/></span>
-        <div className="qName"><b>{label}</b><small>{off.includes(id)?'Выключен':routeText(cfg,id)}</small></div>
-        <div className="qButtons">{change&&<>
-          <ActionIcon variant="subtle" aria-label={'Выше · '+label} disabled={!i} onClick={()=>change(move(order,i,i-1))}><ChevronUp size={17}/></ActionIcon>
-          <ActionIcon variant="subtle" aria-label={'Ниже · '+label} disabled={i===order.length-1} onClick={()=>change(move(order,i,i+1))}><ChevronDown size={17}/></ActionIcon>
-          {!client&&<ActionIcon variant="subtle" color="gray" aria-label={'Убрать · '+label} onClick={()=>change(order.filter(x=>x!==id))}><X size={16}/></ActionIcon>}
-        </>}
-        {client&&<Switch aria-label={label} disabled={!change} checked={!off.includes(id)} onChange={()=>toggle(id)}/>}</div>
+function Board({cfg,order,off,ids,change,locked=[],client=false}){
+  const [over,highlight]=useState('')
+  const scope=React.useId()
+  const allowed=id=>!!change&&ids.includes(id)&&!locked.includes(id)
+  const place=(id,section,pos)=>{
+    if(!allowed(id))return
+    const next=placeInterface(order,off,id,section,pos)
+    change(next)
+  }
+  const drop=(section,pos,key)=>({
+    onDragOver:e=>{
+      if(change&&e.dataTransfer.types.includes('application/x-mp-order')){
+        e.preventDefault();e.stopPropagation();highlight(key)
+      }
+    },
+    onDragLeave:e=>{if(!e.currentTarget.contains(e.relatedTarget))highlight('')},
+    onDrop:e=>{
+      e.preventDefault();e.stopPropagation();highlight('')
+      const data=e.dataTransfer.getData('application/x-mp-order')
+      if(data.startsWith(scope+'/'))place(data.slice(scope.length+1),section,pos)
+    },
+  })
+  const sections=[
+    ['queue','Очередь','Для запросов без заданного пути. Порядок важен.',order],
+    ['rules','Только для правил','Работают, когда путь указан в правиле.',ids.filter(id=>!order.includes(id)&&!Object.hasOwn(off,id))],
+    ['off','Отключённые','Не участвуют в очереди. Явные правила остаются в силе.',ids.filter(id=>Object.hasOwn(off,id))],
+  ]
+  return <div className="qBoard">{sections.map(([section,title,hint,rows])=>{
+    const queued=section==='queue', disabled=section==='off'
+    return <section key={section} aria-label={title} data-section={section}
+      className={'qSection'+(over===section?' qOver':'')} {...drop(section,undefined,section)}>
+      <b>{title} <span>{rows.length}</span></b>
+      <small>{hint}</small>
+      <div className={queued?'qSequence':'qList'}>
+        {!rows.length&&<div className="qEmpty">{change?'Перетащите интерфейс сюда':'Нет интерфейсов'}</div>}
+        {rows.map((id,i)=>{
+          const label=cfg.routing.names[id]||id
+          const Icon=id==='default'?Network:Shield
+          const movable=allowed(id)
+          const target=queued?'Только для правил':'В очередь'
+          return <div key={id} className={queued?'qSlot':'qOther'}>
+            {queued&&<span className="qNumber">{i+1}</span>}
+            <div className={'qTile'+(over===id?' qOver':'')} draggable={movable}
+              onDragStart={e=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-mp-order',scope+'/'+id)}}
+              onDragEnd={()=>highlight('')} {...drop(section,queued?i:undefined,id)}>
+              {movable&&<GripVertical size={17} className="qGrip"/>}
+              <span className="qIcon"><Icon size={19}/></span>
+              <div className="qName"><b>{label}</b><small>{locked.includes(id)?'Задано администратором':disabled?(off[id]?'Вернётся в очередь':'Вернётся в «Только для правил»'):routeText(cfg,id)}</small></div>
+              {movable&&<div className="qButtons">
+                {queued&&<>
+                  <ActionIcon variant="subtle" aria-label={'Выше · '+label} disabled={!i} onClick={()=>place(id,'queue',i-1)}><ChevronUp size={17}/></ActionIcon>
+                  <ActionIcon variant="subtle" aria-label={'Ниже · '+label} disabled={i===order.length-1} onClick={()=>place(id,'queue',i+1)}><ChevronDown size={17}/></ActionIcon>
+                </>}
+                <Button variant="subtle" size="compact-xs" aria-label={target+' · '+label} onClick={()=>place(id,queued?'rules':'queue')}>{target}</Button>
+                <Switch checked={!disabled} aria-label={client?label:'Включить · '+label}
+                  onChange={()=>place(id,disabled?'restore':'off')}/>
+              </div>}
+            </div>
+          </div>
+        })}
       </div>
-    </div>
+    </section>
   })}</div>
 }
 
-function ClientView({order,cfg,allowed}){
-  const [ids,set]=useState(order),[off,disable]=useState([])
+function ClientView({order,cfg,allowed,ids,off}){
+  const [draft,set]=useState({ids:order,off})
   return <div className="qPreview">
     <b>Предпросмотр клиента</b><small>Изменения здесь не отправляются на устройство.</small>
     {!allowed?<p>Управление очередью в клиенте выключено.</p>:<>
-      <Sequence client cfg={cfg} order={ids} change={set} off={off}
-        toggle={id=>disable(off.includes(id)?off.filter(x=>x!==id):[...off,id])}/>
-      <small>{ids.length===off.length?'Вне правил выход закрыт.':'Порядок · '+ids.filter(i=>!off.includes(i)).map(i=>cfg.routing.names[i]).join(' → ')} Явные правила продолжают работать.</small>
+      <Board client cfg={cfg} ids={ids} order={draft.ids} off={draft.off} change={set} locked={ids.filter(id=>!order.includes(id))}/>
+      <small>{!draft.ids.length?'Вне правил выход закрыт.':'Порядок · '+draft.ids.map(i=>cfg.routing.names[i]).join(' → ')} Явные правила продолжают работать.</small>
     </>}
   </div>
 }
+
 
 function Preview({d,api,initial}){
   const [id,choose]=useState(initial?.id||d.clients?.[0]?.id),[address,input]=useState('example.org')
@@ -79,24 +118,26 @@ export default function Queues({device,d,cfg,dirty,patch,api,refresh}){
   const [draft,set]=useState(null),[busy,B]=useState(false),[error,E]=useState(''),[note,N]=useState('')
   const [client,showClient]=useState(false),[preview,show]=useState(false)
   const selected=dev?customOrder(dev):inheritedOrder(cfg)
-  const orig={ids:selected,allow:!!dev?.localGroups,serial:dev?.serial,revision:d.revision}
+  const orig={ids:selected,off:(dev&&selected!==null?dev:cfg.routing).queueOff||{},allow:!!dev?.localGroups,serial:dev?.serial,revision:d.revision}
   const value=draft||orig, shared=inheritedOrder(cfg,dev),order=value.ids??shared
   const name=id=>cfg.routing.names[id]||id
   const stale=!!draft&&(draft.serial!==dev?.serial||draft.revision!==d.revision)
   const changed=JSON.stringify(value)!==JSON.stringify(orig)
   const change=next=>{set({...value,...next});showClient(false);N('');E('')}
-  const available=Object.keys(cfg.groups).filter(id=>!order.includes(id)&&permitted(dev,id))
+  const ids=Object.keys(cfg.groups).filter(id=>!dev?.interfaceAccess||dev.interfaceAccess.queue?.includes(id)||dev.interfaceAccess.rulesOnly?.includes(id))
+  const locked=ids.filter(id=>!permitted(dev,id))
+  const routing={...cfg.routing,defaultGroups:order,queueOff:Object.keys(value.off).length?value.off:undefined}
   const editable=!dev||value.ids!==null
   async function save(){
     if(!changed||stale||busy)return
     if(!dev){
-      patch({routing:{...cfg.routing,defaultGroups:order}},true)
+      patch({routing},true)
       set(null)
       return
     }
     B(true);E('')
     try{
-      await api('clients',{action:'queue',id:dev.id,serial:value.serial,deviceQueue:value.ids,useShared:value.ids===null,localGroups:value.allow,accessRevision:value.revision})
+      await api('clients',{action:'queue',id:dev.id,serial:value.serial,deviceQueue:value.ids,queueOff:value.ids===null?{}:value.off,useShared:value.ids===null,localGroups:value.allow,accessRevision:value.revision})
       await refresh(true);set(null);N('Очередь сохранена. Изменения действуют для новых запросов.')
     }catch(err){E(err.message)}finally{B(false)}
   }
@@ -109,15 +150,14 @@ export default function Queues({device,d,cfg,dirty,patch,api,refresh}){
       <div className="qScopes">{item()}<small>Устройства</small>{devices.map(item)}{!devices.length&&<a href="#clients">Добавить устройство</a>}</div>
       <div className="qMain">
         <div className="qLine"><b>{dev?.label||'Общая очередь'}</b>
-          {dev&&<SegmentedControl size="sm" value={editable?'own':'shared'} data={[{value:'shared',label:'Общая'},{value:'own',label:'Своя'}]} onChange={k=>change({ids:k==='own'?[...shared]:null})}/>}
+          {dev&&<SegmentedControl size="sm" value={editable?'own':'shared'} data={[{value:'shared',label:'Общая'},{value:'own',label:'Своя'}]} onChange={k=>change({ids:k==='own'?[...shared]:null,off:k==='own'?Object.fromEntries(Object.entries(cfg.routing.queueOff||{}).filter(([id])=>permitted(dev,id))):cfg.routing.queueOff||{}})}/>}
           {!!devices.length&&<Button size="xs" variant="default" leftSection={<Route size={15}/>} onClick={()=>show(!preview)}>{preview?'Закрыть проверку':'Проверить путь'}</Button>}
         </div>
         <small>{dev?editable?'Порядок только для этого устройства.':'Изменения общей очереди применяются автоматически.':'Действует для устройств без своей очереди.'} Явные маршруты сохраняются независимо от очереди.</small>
         {dev&&!dev.public&&<Alert color="orange">Запросы вне правил запрещены. <a href={'#clients/'+encodeURIComponent(dev.id)}>Права устройства</a></Alert>}
         {dev?.interfaceAccess&&<small>Учитываются права прежней схемы. Для общей очереди сохранены прежние исключения.</small>}
-        <Sequence cfg={cfg} order={order} change={editable&&!busy?ids=>change({ids}):null}/>
+        <Board key={dev?.id||"shared"} cfg={cfg} order={order} ids={ids} locked={locked} off={value.off} change={editable&&!busy?change:null}/>
         {order.length===0&&<Alert color="orange">{dev?'Очередь закрыта. Запросы без маршрута остановятся.':'Добавьте хотя бы один интерфейс в общую очередь.'}</Alert>}
-        {editable&&<div className="line wrap">{available.map(id=><Button disabled={busy} variant="default" size="xs" key={id} leftSection={<Plus size={15}/>} onClick={()=>change({ids:[...order,id]})}>Добавить {name(id)}</Button>)}</div>}
         {dev?<div className="qLine qFoot">
           <Switch checked={value.allow} disabled={busy} label="Разрешить менять очередь в клиенте" onChange={e=>change({allow:e.currentTarget.checked})}/>
           <Button variant="subtle" size="xs" leftSection={<MonitorSmartphone size={16}/>} onClick={()=>showClient(!client)}>{client?'Скрыть клиент':'Вид в клиенте'}</Button>
@@ -130,10 +170,10 @@ export default function Queues({device,d,cfg,dirty,patch,api,refresh}){
         {note&&<small role="status">{note}</small>}
         {changed&&<div className="line end">
           <Button variant="default" disabled={busy} onClick={()=>{set(null);E('');showClient(false)}}>Отменить</Button>
-          {!dev&&<Button variant="subtle" disabled={!order.length} onClick={()=>{patch({routing:{...cfg.routing,defaultGroups:order}});set(null)}}>В черновик</Button>}
+          {!dev&&<Button variant="subtle" disabled={!order.length} onClick={()=>{patch({routing});set(null)}}>В черновик</Button>}
           <Button loading={busy} disabled={stale||(dev?dirty:!order.length)} onClick={save}>{dev?'Сохранить очередь':'Проверить изменения'}</Button>
         </div>}
-        {client&&<ClientView key={JSON.stringify(value)} order={order} cfg={cfg} allowed={value.allow}/>}
+        {client&&<ClientView key={JSON.stringify(value)} order={order} cfg={cfg} allowed={value.allow} ids={ids} off={value.off}/>}
       </div>
     </div>
     {preview&&<Preview {...{api,d}} initial={dev}/>}

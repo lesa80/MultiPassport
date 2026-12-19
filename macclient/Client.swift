@@ -59,6 +59,7 @@ private struct SavedServer: Identifiable, Decodable, Equatable {
     @Published var starting = false
     @Published var adding = false
     @Published var pairing = false { didSet { if !pairing { adding = false } } }
+    @Published var pendingRemoval: SavedServer?
     @Published var joining = false
     @Published var pairError = ""
     @Published var code = ""
@@ -172,6 +173,31 @@ private struct SavedServer: Identifiable, Decodable, Equatable {
         case .stopping: break
         }
     }
+    func removeServer(_ server: SavedServer, tun: TUNController) {
+        guard !joining, !loading, servers.contains(server) else { return }
+        if server.selected && (tun.busy || tun.planning || tun.showPlan || tun.phase == .external || online || starting) {
+            pairError = "Сначала отключитесь от этого сервера."
+            return
+        }
+        joining = true
+        pairError = ""
+        if server.selected { generation = UUID() }
+        Task {
+            defer { joining = false }
+            let (status, _) = await diagnostic("mpclient", ["remove",server.id])
+            await refreshServers()
+            guard status == 0, !servers.contains(where: { $0.id == server.id }) else {
+                pairError = "Не удалось удалить сервер с этого Mac."
+                return
+            }
+            if server.selected {
+                tun.useServer(selected?.id ?? "original", changed:true)
+                code = ""
+                if servers.isEmpty { pairing = false }
+            }
+        }
+    }
+
     func changeServer(_ tun: TUNController, to id: String? = nil) {
         guard !joining, !tun.planning, !tun.showPlan, tun.phase != .external,
               tun.phase != .stopping else { return }
@@ -397,26 +423,34 @@ private struct ServerPicker: View {
                 ScrollView {
                     VStack(spacing:4) {
                         ForEach(model.servers) { server in
-                            Button {
-                                if server.selected { model.pairing = false }
-                                else { model.changeServer(tun, to:server.id) }
-                            } label: {
-                                HStack(spacing:12) {
-                                    Image(systemName:"server.rack").foregroundStyle(.secondary)
-                                    VStack(alignment:.leading,spacing:3) {
-                                        Text(server.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                                        if model.servers.filter({ $0.name == server.name }).count > 1 {
-                                            Text(server.address).font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing:4) {
+                                Button {
+                                    if server.selected { model.pairing = false }
+                                    else { model.changeServer(tun, to:server.id) }
+                                } label: {
+                                    HStack(spacing:12) {
+                                        Image(systemName:"server.rack").foregroundStyle(.secondary)
+                                        VStack(alignment:.leading,spacing:3) {
+                                            Text(server.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                                            if model.servers.filter({ $0.name == server.name }).count > 1 {
+                                                Text(server.address).font(.caption).foregroundStyle(.secondary)
+                                            }
                                         }
-                                    }
-                                    Spacer()
-                                    if server.selected {
-                                        Label(tun.phase == .connected || model.online ? "Подключено" : "Выбран",systemImage:"checkmark")
-                                            .foregroundStyle(Color.accentColor).font(.callout)
-                                    }
-                                }.padding(12).contentShape(Rectangle())
-                                 .background(server.selected ? Color.accentColor.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius:10))
-                            }.buttonStyle(.plain)
+                                        Spacer()
+                                        if server.selected {
+                                            Label(tun.phase == .connected || model.online ? "Подключено" : "Выбран",systemImage:"checkmark")
+                                                .foregroundStyle(Color.accentColor).font(.callout)
+                                        }
+                                    }.padding(12).contentShape(Rectangle())
+                                     .background(server.selected ? Color.accentColor.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius:10))
+                                }.buttonStyle(.plain)
+                                Button(role:.destructive) {
+                                    model.pendingRemoval = server
+                                } label: {
+                                    Image(systemName:"trash").frame(width:28,height:32)
+                                }.buttonStyle(.borderless).help("Удалить с Mac · " + server.name)
+                                 .accessibilityLabel("Удалить " + server.name)
+                            }
                         }
                     }
                 }.frame(height:min(324, CGFloat(model.servers.count) * 56))
@@ -425,6 +459,12 @@ private struct ServerPicker: View {
                     Label("Добавить сервер",systemImage:"plus")
                 }.controlSize(.large)
             }.padding(22).frame(width:420).disabled(model.joining).interactiveDismissDisabled(model.joining)
+            .alert(item:$model.pendingRemoval) { server in
+                Alert(title:Text("Удалить «" + server.name + "» с Mac?"),
+                      message:Text(server.address + "\nПривязка и настройки этого сервера будут удалены с Mac. Для повторного подключения понадобится новый код."),
+                      primaryButton:.destructive(Text("Удалить")) { model.removeServer(server,tun:tun) },
+                      secondaryButton:.cancel(Text("Отмена")))
+            }
         }
     }
 }
@@ -678,31 +718,46 @@ private struct ConnectionView: View {
     }
     @StateObject private var layout = WindowLayout()
     private var showGroups: Bool {
-        !tun.groups.isEmpty && (tun.phase == .connected || (tun.phase == .off && model.online))
+        (!tun.groups.isEmpty || !tun.outside.isEmpty) && (tun.phase == .connected || (tun.phase == .off && model.online))
     }
 
-    private var queued: [ClientGroup] {
-        tun.order.ids.compactMap { id in tun.groups.first { $0.id == id } }
-    }
-    private var rulesOnly: [ClientGroup] {
-        tun.groups.filter { !tun.order.ids.contains($0.id) }
+    private enum SectionKind: String {
+        case queue = "Очередь", rules = "Только для правил", off = "Отключённые"
     }
 
-    private func dropGroup(_ values: [String], intoQueue: Bool, near id: String? = nil, below: Bool = false) -> Bool {
+    private func members(_ section: SectionKind) -> [ClientGroup] {
+        let all = tun.groups + tun.outside
+        switch section {
+        case .queue:
+            return tun.order.ids.filter { !tun.excluded.contains($0) }.compactMap { id in
+                tun.groups.first { $0.id == id }
+            }
+        case .rules:
+            return all.filter { !tun.order.ids.contains($0.id) && !tun.excluded.contains($0.id) && $0.disabled != true }
+        case .off:
+            return all.filter { tun.excluded.contains($0.id) || $0.disabled == true }
+        }
+    }
+
+    private func dropGroup(_ values: [String], into section: SectionKind, near id: String? = nil, below: Bool = false) -> Bool {
         guard values.count == 1, let value = values.first, value.hasPrefix(layout.dragPrefix) else { return false }
         let moved = String(value.dropFirst(layout.dragPrefix.count))
         guard tun.order.allowed.contains(moved), moved != id else { return false }
+        if section == .off {
+            tun.setGroup(moved,enabled:false)
+            return true
+        }
         let rest = tun.order.ids.filter { $0 != moved }
         let index = id.flatMap { rest.firstIndex(of:$0) }.map { $0 + (below ? 1 : 0) } ?? rest.count
-        tun.moveGroup(moved,to:intoQueue ? index : nil)
+        tun.moveGroup(moved,to:section == .queue ? index : nil)
         return true
     }
 
-    private func groupRow(_ group: ClientGroup, inQueue: Bool) -> some View {
+    private func groupRow(_ group: ClientGroup, section: SectionKind) -> some View {
+        let inQueue = section == .queue
         let id = group.id
-        let enabled = !tun.excluded.contains(id)
+        let enabled = section != .off && !tun.excluded.contains(id)
         let movable = tun.order.allowed.contains(id)
-        let index = tun.order.ids.firstIndex(of:id)
         let active = tun.order.ids.filter { !tun.excluded.contains($0) }
         let number = active.firstIndex(of:id).map { String($0 + 1) } ?? "–"
         let label = HStack(spacing:6) {
@@ -725,37 +780,47 @@ private struct ConnectionView: View {
                 label.draggable(layout.dragPrefix + id) { Text(group.name).padding(7) }
                     .help(group.name + " · Перетащите для изменения очереди")
                     .contextMenu {
-                        if let index {
-                            Button("Выше") { tun.moveGroup(id,to:index-1) }.disabled(index == 0)
-                            Button("Ниже") { tun.moveGroup(id,to:index+1) }.disabled(index+1 == tun.order.ids.count)
+                        if inQueue, let index = active.firstIndex(of:id) {
+                            Button("Выше") {
+                                if index > 0 { tun.moveGroup(id,to:tun.order.ids.firstIndex(of:active[index-1])) }
+                            }.disabled(index == 0)
+                            Button("Ниже") {
+                                if index+1 < active.count { tun.moveGroup(id,to:tun.order.ids.firstIndex(of:active[index+1])) }
+                            }.disabled(index+1 == active.count)
                             Divider()
-                            Button(tun.queueOnly ? "Убрать из очереди" : "Только для правил") { tun.moveGroup(id,to:nil) }
-                        } else {
+                        }
+                        if !inQueue {
                             Button("В очередь") { tun.moveGroup(id,to:tun.order.ids.count) }
+                        }
+                        if section != .rules {
+                            Button("Только для правил") { tun.moveGroup(id,to:nil) }
                         }
                     }
             } else {
-                label.help(tun.order.supportsQueue ? group.name + " · Сервер разрешил подключение только для правил" : group.name)
+                label.help(group.name + " · Положение задано на сервере")
             }
-            Toggle(group.name,isOn:Binding(get:{ !tun.excluded.contains(id) },
-                                          set:{ tun.setGroup(id,enabled:$0) }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                .help(tun.queueOnly ? "Меняет только очередь. Явные правила продолжат работать." : "Переключение закроет связанные соединения. Выключение основного подключения правила направит запросы и DNS напрямую с Mac.")
+            if movable || !tun.order.supportsQueue {
+                Toggle(group.name,isOn:Binding(get:{ enabled },set:{ tun.setGroup(id,enabled:$0) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .help(tun.queueOnly ? "Меняет только очередь. Явные правила продолжат работать." : "При отключении основной группы соединение и DNS пойдут напрямую с Mac.")
+            }
         }
         .background(layout.dropTarget == id ? Color.accentColor.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:6))
         .dropDestination(for:String.self) { items, point in
-            dropGroup(items,intoQueue:inQueue,near:id,below:point.y >= 16)
+            dropGroup(items,into:section,near:id,below:point.y >= 16)
         } isTargeted: { over in
             if over { layout.dropTarget = id } else if layout.dropTarget == id { layout.dropTarget = nil }
         }
     }
 
-    private func groupSection(_ rows: [ClientGroup], inQueue: Bool) -> some View {
-        let key = inQueue ? "#queue" : "#rules"
+    private func groupSection(_ section: SectionKind) -> some View {
+        let inQueue = section == .queue
+        let rows = members(section)
+        let key = "#" + section.rawValue
         return VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:4) {
                 HStack {
-                    Text(inQueue ? "Очередь" : (tun.queueOnly ? "Вне очереди" : "Только для правил")).font(.headline)
+                    Text(section.rawValue).font(.headline)
                     Spacer()
                     if inQueue && tun.order.custom != nil {
                         Button("Сбросить") { tun.resetOrder() }
@@ -770,11 +835,11 @@ private struct ConnectionView: View {
             .padding(.vertical,4).contentShape(Rectangle())
             .background(layout.dropTarget == key ? Color.accentColor.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:6))
             .dropDestination(for:String.self) { items, _ in
-                dropGroup(items,intoQueue:inQueue)
+                dropGroup(items,into:section)
             } isTargeted: { over in
                 if over { layout.dropTarget = key } else if layout.dropTarget == key { layout.dropTarget = nil }
             }
-            ForEach(rows) { group in groupRow(group,inQueue:inQueue) }
+            ForEach(rows) { group in groupRow(group,section:section) }
             if inQueue && rows.allSatisfy({ tun.excluded.contains($0.id) }) {
                 Text("Нет активных подключений. Запросы по очереди будут отклонены.")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
@@ -786,15 +851,17 @@ private struct ConnectionView: View {
         VStack(alignment:.leading,spacing:5) {
             if !tun.order.supportsQueue {
                 Text("Подключения сервера").font(.headline)
-                ForEach(tun.groups) { group in groupRow(group,inQueue:false) }
+                ForEach(tun.groups) { group in groupRow(group,section:.rules) }
             } else {
-                groupSection(queued,inQueue:true)
+                groupSection(.queue)
                 Divider()
-                groupSection(rulesOnly,inQueue:false)
+                groupSection(.rules)
+                Divider()
+                groupSection(.off)
             }
             if !tun.switchProblem.isEmpty {
                 Text(tun.switchProblem).font(.caption).foregroundStyle(.red)
-            } else if !tun.excluded.isEmpty {
+            } else if !members(.off).isEmpty {
                 Text(tun.queueOnly ? "Выключенные интерфейсы пропускаются в очереди. Явные правила сохраняются." : "Если основное подключение выключено, соединение и DNS идут напрямую с Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if !tun.order.allowed.isEmpty {

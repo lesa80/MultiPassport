@@ -107,3 +107,7 @@ func direct(ctx context.Context, p Platform, d device.Decision, private bool, ki
 	}
 	return nil, d, last
 }
+
+func RemoveServer(root, id string) error {
+	return device.RemoveServer(root, id)
+}

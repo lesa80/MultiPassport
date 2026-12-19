@@ -39,3 +39,14 @@
  .qSlot{gap:5px}.qIcon,.qGrip{display:none}.qTile{padding:9px 7px;gap:4px;flex-wrap:wrap}.qName{min-width:92px}.qButtons{gap:1px}
  .qPreview{padding:10px}.qScopes>a{flex:1 1 90px}.qScopes svg{display:none}
 }
+.qBoard,.qList{display:grid;gap:8px;min-width:0}
+.qSection{border:1px solid transparent;border-radius:12px;padding:10px;min-width:0}
+.qSection>small{margin:3px 0 10px}
+.qSection>b span{font-size:12px;font-weight:500;color:#566d87;margin-left:4px}
+.qEmpty{border:1px dashed #c7d5e6;background:#f9fbfe;border-radius:9px;padding:12px;text-align:center;color:#526681;font-size:13px}
+.qSection[data-section=off] .qTile{background:#f6f8fa;color:#586574}
+.qSection[data-section=off] .qIcon{background:#e8edf3;color:inherit}
+.qBoard .qOver,.qBoard .qSection .qTile.qOver{background:#eff7ff;border-color:#398ae2}
+.qOther,.qTile{min-width:0}
+.qButtons{flex-wrap:wrap;max-width:100%}
+@container(max-width:560px){.qSection{padding:5px 0}.qButtons{justify-content:flex-end}.qTile{flex-wrap:wrap}}

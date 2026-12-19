@@ -18,3 +18,29 @@ export function move(order,from,to) {
   next.splice(to,0,...next.splice(from,1))
   return next
 }
+
+// Keep disabled queue entries in their original slots even when several
+// switches are restored in a different order. Zero denotes a rules-only row.
+export function placeInterface(order, disabled, id, section, pos) {
+  const off = {...disabled}
+  const full = [...order]
+  for (const [key,slot] of Object.entries(off).sort((a,b)=>a[1]-b[1])) {
+    if (slot > 0) full.splice(slot-1,0,key)
+  }
+  if (section === 'off') {
+    off[id] = full.indexOf(id)+1
+  } else {
+    delete off[id]
+    if (section !== 'restore') {
+      const from = full.indexOf(id)
+      if (from >= 0) full.splice(from,1)
+      if (section === 'queue') {
+        const visible = full.filter(key=>!Object.hasOwn(off,key))
+        if (pos === undefined || pos >= visible.length) full.push(id)
+        else full.splice(full.indexOf(visible[pos]),0,id)
+      }
+    }
+  }
+  full.forEach((key,index)=>{ if (Object.hasOwn(off,key)) off[key]=index+1 })
+  return {ids:full.filter(key=>!Object.hasOwn(off,key)),off}
+}

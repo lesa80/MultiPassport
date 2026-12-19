@@ -60,6 +60,18 @@ class ClientTest {
     }
 
     @Test
+    fun movingAcrossSectionsRestoresOnce() {
+        val off = base.toggle("a")
+        assertEquals(Lane.OFF, off.lane("a"))
+        assertEquals(base, off.toggle("a"))
+        val rules = off.move("a", -1)
+        assertEquals(Lane.RULES, rules.lane("a"))
+        assertEquals(Lane.RULES, rules.toggle("a").toggle("a").lane("a"))
+        assertEquals(listOf("b", "a"), rules.toggle("a").move("a", 1).active)
+        assertEquals(base, base.move("c", 1))
+    }
+
+    @Test
     fun resetOnlyResetsOrder() {
         val current = base.toggle("c").move("b", 0)
         assertEquals(setOf("c"), current.copy(custom = null).disabled)

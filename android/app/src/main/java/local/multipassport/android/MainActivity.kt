@@ -32,6 +32,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +92,41 @@ class MainActivity : ComponentActivity() {
     private fun vpnSettings() {
         runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
             .onFailure { message("Откройте настройки VPN в Android") }
+    }
+
+    private fun removeServer(server: SavedServer) {
+        if (enrolling || reading || server !in servers) return
+        val state = Client.state.value
+        if (server.selected && (state.alwaysOn || Client.running ||
+                state.phase !in listOf(Phase.OFF, Phase.FAILED, Phase.DENIED))) {
+            problem = if (state.alwaysOn) "Сначала отключите постоянную VPN в настройках Android."
+                else "Сначала отключитесь от этого сервера."
+            return
+        }
+        enrolling = true
+        problem = ""
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Mobile.removeServer(bindingRoot.path, server.id)
+                    deleteSharedPreferences(if (server.id == "original") "client" else "client-" + server.id)
+                }
+                refreshServers()
+                if (server.selected) {
+                    code = ""
+                    registered = paired
+                    Client.state.value = Screen()
+                    if (registered) {
+                        val snapshot = JSONObject(settings.getString("snapshot", "{}")!!)
+                        if (snapshot.has("Revision")) Client.state.update { it.copy(groups = choices(snapshot)) }
+                    }
+                    page = Page.HOME
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                problem = "Не удалось удалить сервер с устройства."
+            } finally { enrolling = false }
+        }
     }
 
     private fun changeServer(id: String? = null) {
@@ -647,19 +684,27 @@ class MainActivity : ComponentActivity() {
     private fun GroupList(g: Choices, done: () -> Unit) {
         var confirm by remember { mutableStateOf<Group?>(null) }
         var edit by remember { mutableStateOf<String?>(null) }
+        val headers = remember { mutableMapOf<Lane, Float>() }
+        val centers = remember { mutableMapOf<String, Float>() }
+        var target by remember { mutableStateOf<Lane?>(null) }
+        fun laneAt(y: Float) = Lane.entries.lastOrNull { y >= (headers[it] ?: Float.MAX_VALUE) }
         val ids = g.queue + g.groups.map { it.id }.filterNot { it in g.queue }
         Text(
-            "Перетащите подключение за ручку или нажмите на него, чтобы выбрать место.",
+            "Перетащите интерфейс за ручку или нажмите на неё. Замок означает, что выбор задан на сервере.",
             fontSize = 14.sp,
         )
-        for (shared in listOf(true, false)) {
+        for (lane in Lane.entries) {
+            val shared = lane == Lane.QUEUE
+            val rows = ids.filter { g.lane(it) == lane }
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                    .onGloballyPositioned { headers[lane] = it.positionInRoot().y },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (shared) "Очередь" else if (g.queueOnly) "Вне очереди" else "Только для правил",
-                    Modifier.weight(1f),
+                    lane.title,
+                    color = if (target == lane) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    modifier = Modifier.weight(1f),
                     fontWeight = FontWeight.SemiBold,
                 )
                 if (shared)
@@ -670,13 +715,14 @@ class MainActivity : ComponentActivity() {
                         Text("Сбросить")
                     }
             }
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+                border = if (target == lane) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
                 Column {
-                    if ((if (shared) g.queue.isEmpty() else ids.size == g.queue.size))
-                        Text("Пусто", Modifier.padding(18.dp))
-                    for (id in ids.filter { (it in g.queue) == shared }) {
+                    if (rows.isEmpty())
+                        Text("Перетащите интерфейс сюда", Modifier.padding(18.dp))
+                    for (id in rows) {
                         val group = g.groups.first { it.id == id }
-                        val index = g.queue.indexOf(id)
+                        val index = g.active.indexOf(id)
                         val allowed = id in g.allowed
                         fun move(pos: Int) {
                             Client.change(this@MainActivity) { it.move(id, pos) }
@@ -687,7 +733,8 @@ class MainActivity : ComponentActivity() {
                             Row(
                                 Modifier.fillMaxWidth()
                                     .heightIn(min = 64.dp)
-                                    .graphicsLayer { translationY = shift }
+                                    .onGloballyPositioned { centers[id] = it.positionInRoot().y + it.size.height / 2f }
+                                    .graphicsLayer { alpha = if (shift == 0f) 1f else 0.55f }
                                     .background(MaterialTheme.colorScheme.surface)
                                     .padding(end = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -695,26 +742,32 @@ class MainActivity : ComponentActivity() {
                                 Box(
                                     Modifier.size(48.dp)
                                         .clickable { edit = if (edit == id) null else id }
-                                        .pointerInput(ids, id, allowed) {
-                                            if (allowed)
-                                                detectDragGestures(
-                                                    onDragCancel = { shift = 0f },
-                                                    onDragEnd = {
-                                                        val delta =
-                                                            (shift / 64.dp.toPx()).roundToInt()
-                                                        if (delta != 0) {
-                                                            val pos = ids.indexOf(id) + delta
-                                                            if (shared && pos >= g.queue.size)
-                                                                move(-1)
-                                                            else if (shared || delta < 0)
-                                                                move(pos.coerceIn(0, g.queue.size))
+                                        .pointerInput(g, id, allowed) {
+                                            if (!allowed) return@pointerInput
+                                            var start = 0f
+                                            detectDragGestures(
+                                                onDragStart = { start = centers[id] ?: 0f; shift = 0f },
+                                                onDragCancel = { shift = 0f; target = null },
+                                                onDragEnd = {
+                                                    val y = start + shift
+                                                    when (target) {
+                                                        Lane.OFF -> if (lane != Lane.OFF) confirm = group
+                                                        Lane.RULES -> move(-1)
+                                                        Lane.QUEUE -> {
+                                                            val remaining = g.queue - id
+                                                            val before = g.active.firstOrNull { it != id && (centers[it] ?: Float.MAX_VALUE) > y }
+                                                            move(if (before == null) remaining.size else remaining.indexOf(before))
                                                         }
-                                                        shift = 0f
-                                                    },
-                                                ) { change, amount ->
-                                                    change.consume()
-                                                    shift += amount.y
+                                                        null -> Unit
+                                                    }
+                                                    target = null
+                                                    shift = 0f
                                                 }
+                                            ) { change, amount ->
+                                                change.consume()
+                                                shift += amount.y
+                                                target = laneAt(start + shift)
+                                            }
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -725,8 +778,8 @@ class MainActivity : ComponentActivity() {
                                     Modifier.weight(1f).padding(end = 6.dp),
                                     fontSize = 15.sp,
                                 )
-                                Switch(
-                                    checked = id !in g.disabled,
+                                if (allowed) Switch(
+                                    checked = lane != Lane.OFF,
                                     onCheckedChange = { on ->
                                         if (on) Client.change(this@MainActivity) { it.toggle(id) }
                                         else confirm = group
@@ -736,7 +789,7 @@ class MainActivity : ComponentActivity() {
                             if (edit == id) {
                                 if (!allowed)
                                     Text(
-                                        "Администратор ограничил подключение явными правилами.",
+                                        "Положение интерфейса задано на сервере.",
                                         Modifier.padding(14.dp),
                                     )
                                 else
@@ -744,23 +797,20 @@ class MainActivity : ComponentActivity() {
                                         if (shared)
                                             Row {
                                                 TextButton(
-                                                    onClick = { move(index - 1) },
+                                                    onClick = { move(g.queue.indexOf(g.active[index - 1])) },
                                                     enabled = index > 0,
                                                 ) {
                                                     Text("Выше")
                                                 }
                                                 TextButton(
-                                                    onClick = { move(index + 1) },
-                                                    enabled = index < g.queue.lastIndex,
+                                                    onClick = { move(g.queue.indexOf(g.active[index + 1])) },
+                                                    enabled = index < g.active.lastIndex,
                                                 ) {
                                                     Text("Ниже")
                                                 }
                                             }
-                                        TextButton(
-                                            onClick = { move(if (shared) -1 else g.queue.size) }
-                                        ) {
-                                            Text(if (!shared) "В очередь" else if (g.queueOnly) "Убрать из очереди" else "Только для правил")
-                                        }
+                                        if (!shared) TextButton(onClick = { move(g.queue.size) }) { Text("В очередь") }
+                                        if (lane != Lane.RULES) TextButton(onClick = { move(-1) }) { Text("Только для правил") }
                                     }
                             }
                         }
@@ -820,6 +870,20 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Server(s: Screen) {
+        var removing by remember { mutableStateOf<SavedServer?>(null) }
+        removing?.let { server ->
+            AlertDialog(
+                onDismissRequest = { removing = null },
+                title = { Text("Удалить «" + server.name + "» с устройства?") },
+                text = { Text(server.address + "\nЛокальная привязка и настройки этого сервера будут удалены. Для повторного подключения понадобится новый код.") },
+                confirmButton = {
+                    TextButton(onClick = { removing = null; removeServer(server) }) {
+                        Text("Удалить", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { removing = null }) { Text("Отмена") } }
+            )
+        }
         Spacer(Modifier.height(16.dp))
         Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
             Column {
@@ -846,6 +910,9 @@ class MainActivity : ComponentActivity() {
                         }
                         if (server.selected)
                             Text("✓", color = MaterialTheme.colorScheme.primary, fontSize = 22.sp)
+                        TextButton(onClick = { removing = server }, enabled = !enrolling) {
+                            Text("Удалить", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
