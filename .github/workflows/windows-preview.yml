@@ -1,0 +1,53 @@
+name: Windows Preview
+on:
+  pull_request:
+    paths: ['desktop/**', 'internal/**', '.github/workflows/windows-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: desktop
+        shell: powershell
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - run: go run ./cmd/icons
+      - run: go test -tags ci -count=1 -v .
+        env:
+          CGO_ENABLED: '0'
+      - name: Exercise per-user installer with offline fixtures
+        run: |
+          $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'Offline preview')
+          $env:LOCALAPPDATA = Join-Path $dir.FullName 'Local test'
+          Set-Location $dir.FullName
+          foreach ($file in 'MultiPassport.exe','README.txt','NOTICES.txt') {
+              Set-Content -LiteralPath $file -Value 'fixture' -Encoding ASCII
+          }
+          $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'desktop'
+          python -c "from package import make_installer, Path; make_installer(Path.cwd())"
+          if ($LASTEXITCODE) { throw 'Could not generate installer' }
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\MultiPassport\windows-v2.3.0-1\MultiPassport.exe'
+          .\Install-MultiPassport.ps1 -SourceDirectory . -CheckOnly
+          if (Test-Path -LiteralPath $exe) { throw 'CheckOnly installed files' }
+          .\Install-MultiPassport.ps1 -SourceDirectory .
+          .\Install-MultiPassport.ps1 -SourceDirectory .
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'MultiPassport Preview.lnk'
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          if ($target -ne $exe -or !(Test-Path -LiteralPath $exe)) { throw 'Wrong shortcut' }
+          Add-Content -LiteralPath MultiPassport.exe -Value 'tampered'
+          try {
+              .\Install-MultiPassport.ps1 -SourceDirectory .
+              throw 'Bad digest accepted'
+          } catch {
+              if ($_.Exception.Message -notlike 'SHA256 mismatch*') { throw }
+          }
