@@ -85,3 +85,96 @@
 .outletChoice svg {color:var(--brand)}
 .outletChoice:enabled:hover {background:#f5f9ff;border-color:#8ab6ed}
 .outletChoice:disabled {cursor:default;opacity:.58}
+
+.connectionLine {
+  display:grid;grid-template-columns:minmax(160px,1fr) 2fr 18px;gap:16px;
+  width:100%;padding:15px 20px;text-align:left;align-items:center;
+  font:inherit;background:transparent;border:0;color:inherit;cursor:pointer;
+}
+.connectionLine + .connectionLine {border-top:1px solid #8497ac30}
+.connectionLine:hover {background:#3983d50b}
+.connectionLine span {color:var(--muted);overflow-wrap:anywhere}
+.ruleActions {padding:10px 14px;border-bottom:1px solid #8497ac30}
+.ruleGroupRow[draggable=true] > span:first-child {cursor:grab}
+
+/* Shared page introductions and explicit review before a profile write. */
+.pageCaption {flex:1 1 340px;min-width:0}
+.pageCaption p,.sectionCaption small,.settingsList small,.draftBar small,.reviewActions small,.ruleActions small {
+  display:block;font-size:13px;line-height:1.5;color:var(--muted);margin:4px 0 0
+}
+.pageCaption p {font-size:14px;max-width:70ch}
+.shell .heading {gap:14px;flex-wrap:wrap}
+.sectionCaption {margin-top:6px}
+.settingsList button {grid-template-columns:minmax(230px,1fr) minmax(0,1fr) auto}
+.settingsList button>span {text-align:right}
+.settingsList button>span,.settingsList small,.connectionLine span {overflow-wrap:anywhere}
+.draftBar>div {margin-right:auto}
+.draftBar small {margin:0}
+.reviewActions {width:100%;display:grid;gap:10px;position:sticky;bottom:0;background:white;z-index:2;border-top:1px solid var(--edge);padding:10px 0}
+.reviewActions .line {justify-content:flex-end;gap:8px}
+/* The browser submits the first button on Enter. Keep review on the right. */
+.reviewActions button[value="draft"] {order:-1}
+.reviewActions small {font-size:12px}
+.connectionLine {grid-template-columns:minmax(130px,1fr) minmax(170px,1.55fr) minmax(130px,1fr) 16px;overflow-wrap:anywhere}
+.connectionLine.listHead {padding-block:10px;background:#f7f9fc;font-size:13px;cursor:default}
+.connectionLine .configuredPath {display:grid;gap:4px}
+.connectionLine .configuredPath>span:first-child {color:var(--ink)}
+.connectionLine .configuredPath>span+span {font-size:13px}
+.ruleBasics {grid-template-columns:1fr 1fr}
+.ruleBasics .ruleDestination,.ruleBasics>small {grid-column:1/-1}
+.ruleLimits {border-block:1px solid var(--edge)}
+.ruleLimits[open] {padding-bottom:15px}
+.ruleLimits summary {font-size:14px}
+.ruleActions small {margin:0}
+.ruleFields .ruleIdentity,.routeReason {min-width:0;overflow-wrap:anywhere}
+.probeVerdict {display:block;font-size:16px;line-height:1.45;margin-bottom:6px}
+.quick .probeForm .answer {border-top:1px solid var(--edge);padding-top:16px}
+.answer .answerSummary {margin-block:6px}
+.diagramEmpty {text-align:center;padding-inline:18px}
+.gridEmpty .link {display:flex;margin:8px auto 0}
+@media(max-width:780px) {
+  .settingsList button {grid-template-columns:minmax(0,1fr) auto}
+  .settingsList button>span {text-align:left}
+  .connectionLine {grid-template-columns:minmax(0,1fr) 16px;gap:6px;padding:14px}
+  .connectionLine>svg {grid-area:1/2/4}
+  .connectionLine>span {grid-column:1}
+  .connectionLine.listHead {display:none}
+  .draftBar {position:static}
+  .reviewActions .line {justify-content:space-between}
+  .reviewActions .mantine-Button-root {padding-inline:10px;font-size:13px}
+  .pageCaption {flex-basis:100%}
+}
+@media(max-width:460px) {
+  .ruleBasics {grid-template-columns:minmax(0,1fr)}
+  .draftBar>div {flex-basis:100%}
+  .reviewActions .mantine-Button-root {padding-inline:7px}
+}
+.ruleEditor.stack,.ruleEditor .stack,.deviceForm.stack {gap:11px}
+.ruleEditor .ruleOrder {gap:10px}
+.ruleEditor .ruleLimits summary {padding:7px 0}
+.ruleEditor .reviewActions small {overflow-wrap:anywhere;max-height:4.5em;overflow:auto}
+.deviceSubmit {position:sticky;bottom:0;background:white;padding-block:12px;z-index:3;border-top:1px solid var(--edge)}
+.checkSources small {flex:1 1 245px}
+.checkSources .mantine-Select-root {width:210px}
+.mantine-Modal-content:has(.deviceForm),.mantine-Modal-content:has(.ruleEditor) {scroll-padding-block:74px 100px}
+@media(max-width:460px){
+  .ruleEditor .mantine-SegmentedControl-label {font-size:12px;white-space:normal}
+  .ruleEditor .mantine-SegmentedControl-control {min-width:0}
+  .checkSources .mantine-Select-root {width:100%}
+}
+
+.setupFields:not([hidden]),.setupFields>.stack,.setupPage>.stack {
+  display:flex;flex-direction:column;flex:1;gap:16px;
+}
+.setupFields>* ,.setupFields>.stack>*,.setupPage>.stack>* {flex-shrink:0}
+.setupPage .reviewActions,.setupPage .deviceSubmit,.setupPage .setupActions {
+  margin-top:auto; padding-block:14px; position:sticky;bottom:0;z-index:3;background:white;
+  border-top:1px solid var(--edge)
+}
+.setupPage .setupActions {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.setupPage .reviewActions small {overflow-wrap:anywhere;max-height:4.5em;overflow:auto}
+.setupPage .mantine-InputWrapper-description {line-height:1.45}
+.setupPage .setupSummary {display:grid;gap:12px;margin:0;overflow-wrap:anywhere}
+.setupSummary dt {font-size:13px;color:var(--muted)}
+.setupSummary dd {margin:2px 0 0;font-weight:550}
+.setupPage [hidden] {display:none}

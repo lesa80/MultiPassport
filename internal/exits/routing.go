@@ -12,11 +12,13 @@ import (
 // Groups contain chain IDs in the new format. Labels never take part in
 // matching. A physical exit also supplies two media-specific selectors.
 type Routing struct {
-	DefaultGroups []string            `json:"defaultGroups,omitempty"`
-	Notify        bool                `json:"notify,omitempty"`
-	Failover      string              `json:"failover,omitempty"`
-	Names         map[string]string   `json:"names"`
-	Chains        map[string][]string `json:"chains"`
+	Connections   bool                 `json:"connections,omitempty"`
+	RuleGroups    map[string]RuleGroup `json:"ruleGroups,omitempty"`
+	DefaultGroups []string             `json:"defaultGroups,omitempty"`
+	Notify        bool                 `json:"notify,omitempty"`
+	Failover      string               `json:"failover,omitempty"`
+	Names         map[string]string    `json:"names"`
+	Chains        map[string][]string  `json:"chains"`
 }
 
 func physicalStep(step string) (string, string) {

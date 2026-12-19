@@ -32,6 +32,7 @@ import (
 var assets embed.FS
 
 type console struct {
+	network   networkClient
 	sshSocket string
 	clients   *registry
 	sites     siteChecks
@@ -65,6 +66,8 @@ func newConsole(cfg exits.Config, path string, guard *pathGuard) (*console, erro
 func (c *console) config() exits.Config { c.mu.RLock(); defer c.mu.RUnlock(); return c.cfg }
 
 type changes struct {
+	BindDNS       string                        `json:"bindDNS,omitempty"`
+	SystemRoutes  *[]exits.SystemRoute          `json:"systemRoutes,omitempty"`
 	Release       *releaseRequest               `json:"release,omitempty"`
 	DiscoverExits bool                          `json:"discoverExits,omitempty"`
 	ExitEdits     map[string]exitEdit           `json:"exitEdits,omitempty"`
@@ -120,6 +123,9 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.network.pending != nil {
+		return exits.Config{}, errors.New("сначала подтвердите доступ в системных маршрутах")
+	}
 	orig, err := os.ReadFile(c.path)
 	if err != nil {
 		return exits.Config{}, err
@@ -129,21 +135,22 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 		return exits.Config{}, errors.New("Профиль изменился. Обновите страницу перед сохранением.")
 	}
 	if ch.Groups["default"] == nil {
-		return exits.Config{}, errors.New("Нужна базовая группа с идентификатором default")
+		return exits.Config{}, errors.New("Нужно базовое подключение с идентификатором default")
 	}
 	if cfg.Routing != nil && ch.Routing == nil {
-		return exits.Config{}, errors.New("обновите панель для работы с цепочками")
+		return exits.Config{}, errors.New("обновите панель для работы с подключениями")
 	}
 	if err := c.editExits(cfg, ch); err != nil {
 		return exits.Config{}, err
 	}
 	if ch.Routing != nil {
 		if len(ch.Transports) > 0 {
-			return exits.Config{}, errors.New("транспорт задаётся только через цепочку")
+			return exits.Config{}, errors.New("выберите транспорт в подключении")
 		}
 		cfg.Routing = ch.Routing
 		cfg.Groups = ch.Groups
 		cfg.Rules = ch.Rules
+		cfg.ApplyRuleGroups()
 		plan, err := cfg.Plan()
 		if err != nil {
 			return exits.Config{}, err
@@ -199,7 +206,17 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 		}
 		_, changed := ch.Transports[c.peerID]
 		manage := changed && c.route != nil
+		syncNetwork := len(cfg.SystemRoutes) > 0 && (len(ch.Transports) > 0 || len(ch.ExitEdits) > 0)
+		if syncNetwork {
+			if _, err := c.networkSync(context.Background(), cfg, false, ""); err != nil {
+				return exits.Config{}, err
+			}
+		}
 		rollback := func(err error) error {
+			if syncNetwork {
+				_, back := c.networkSync(context.Background(), c.cfg, false, "")
+				err = errors.Join(err, back)
+			}
 			if manage {
 				if prev := c.route.Sync(c.cfg, false); prev.Error != "" {
 					return errors.Join(err, fmt.Errorf("не удалось восстановить маршрут — %s", prev.Error))
@@ -359,7 +376,7 @@ func (c *console) state(ctx context.Context) (map[string]any, error) {
 		status := c.route.Status()
 		peer = &status
 	}
-	return map[string]any{"packageVersion": packageVersion(), "health": c.health.snapshot(cfg), "peerRoute": peer, "devices": devices, "clients": clients, "pairEnabled": primary != "", "pairAddress": primary, "serverInfo": info, "host": c.hostname, "since": c.since, "revision": cfg.Revision(), "config": cfg.Migrate(nil), "media": exits.PhysicalMedia(ctx), "exits": states, "dns": dns, "history": c.history.snapshot()}, nil
+	return map[string]any{"packageVersion": packageVersion(), "health": c.health.snapshot(cfg), "peerRoute": peer, "devices": devices, "clients": clients, "pairEnabled": primary != "", "pairAddress": primary, "serverInfo": info, "host": c.hostname, "since": c.since, "revision": cfg.Revision(), "config": cfg.Workspace(), "media": exits.PhysicalMedia(ctx), "exits": states, "dns": dns, "history": c.history.snapshot()}, nil
 }
 
 func (c *console) manage(ctx context.Context, id, action string, apply bool, revision string) (string, error) {
@@ -476,6 +493,7 @@ func (c *console) panel(w http.ResponseWriter, r *http.Request, actor registrati
 			state, err = c.state(r.Context())
 			if err == nil {
 				state["sshReturn"] = c.sshStatus(r.Context())
+				state["network"] = c.networkState(r.Context())
 			}
 		} else {
 			state = c.readerState(actor)
@@ -494,10 +512,22 @@ func (c *console) panel(w http.ResponseWriter, r *http.Request, actor registrati
 		if err = decode(w, r, &q); err == nil {
 			out, err = c.probe(r.Context(), q.Via, q.URL)
 		}
+	case "POST /api/route-confirm":
+		var q routeDecision
+		if err = decode(w, r, &q); err == nil {
+			out, err = c.finishRoutes(q)
+		}
+	case "POST /api/dns-binding":
+		var req dnsRequest
+		if err = decode(w, r, &req); err == nil {
+			out, err = c.changeBinding(r.Context(), req)
+		}
 	case "POST /api/config":
 		var ch changes
 		if err = decode(w, r, &ch); err == nil {
-			if ch.Release != nil {
+			if ch.SystemRoutes != nil || ch.BindDNS != "" {
+				out, err = c.changeNetwork(r.Context(), ch)
+			} else if ch.Release != nil {
 				out, err = releaseCommand(r.Context(), *ch.Release, ch.Apply)
 			} else if ch.DiscoverExits {
 				out = discoverExits(r.Context())
@@ -540,6 +570,13 @@ func validateDevices(cfg exits.Config, devices []enrollment) error {
 		known[e.Device] = len(e.Grants) == 0
 		if err := e.validate(cfg); err != nil {
 			return fmt.Errorf("%s — %w", e.Device, err)
+		}
+	}
+	if cfg.Routing != nil {
+		for _, g := range cfg.Routing.RuleGroups {
+			if g.Device != "" && !known[g.Device] {
+				return fmt.Errorf("неизвестное устройство группы правил %s", g.Name)
+			}
 		}
 	}
 	for _, r := range cfg.Rules {

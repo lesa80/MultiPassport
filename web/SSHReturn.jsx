@@ -46,7 +46,7 @@ export default function SSHReturn({ status, api, refresh, Box, Facts }) {
     <div className="stack pad">
       <Text size="sm">Ответы SSH идут через физическую сеть, даже когда на сервере включён VPN.</Text>
       {!available ? <Alert color="orange">
-        {status?.error || 'Помощник SSH недоступен'}. Проверьте службу multipassport-ssh-return на сервере.
+        {status?.error || 'Помощник SSH недоступен'}. В новой установке DEB выполните на сервере <code>multipassport routes --ssh --apply</code> от владельца профиля. Если помощник уже установлен, проверьте службу multipassport-ssh-return.
       </Alert> : <>
         {configured && <Facts items={[
           ['Локальный порт SSH', 'TCP / ' + status.port],

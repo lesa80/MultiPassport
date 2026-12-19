@@ -91,3 +91,21 @@ func TestNoRelease(t *testing.T) {
 		}
 	}
 }
+
+func TestAndroidReleaseAfter14(t *testing.T) {
+	var best candidate
+	for _, preview := range []bool{true, false} {
+		var r release
+		r.Tag = "android-v2.3.0-16"
+		r.Prerelease = preview
+		r.Assets = append(r.Assets, struct {
+			Name  string `json:"name"`
+			State string `json:"state"`
+			Size  int64  `json:"size"`
+		}{"MultiPassport-2.3.0-16-Android-arm64.apk", "uploaded", 123})
+		best.consider(r, "android")
+		if preview && best.build != 0 || !preview && best.build != 16 {
+			t.Fatal("wrong Android channel")
+		}
+	}
+}

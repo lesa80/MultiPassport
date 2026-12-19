@@ -153,3 +153,32 @@ func TestDiagnosticsIsolation(t *testing.T) {
 		t.Fatal("wrong certificate")
 	}
 }
+
+func TestTunnelWithoutControlSites(t *testing.T) {
+	c := registeredConsole(t)
+	enabled := true
+	if _, err := c.manageClient(clientChange{Action: "create", Label: "Phone", TUN: &enabled, Public: true}); err != nil {
+		t.Fatal(err)
+	}
+	r := c.clients.records["Phone"]
+	if _, err := c.manageClient(clientChange{Action: "settings", ID: r.ID, Serial: r.Serial, Settings: &device.ClientSettings{Scope: "full"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := loadClients(c.path, c.cfg, nil, nil, c.clients.primary, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = b.records["Phone"]
+	s := (&gateway{profile: r.profile()}).session(c.cfg)
+	if !s.TUNEnabled() || len(s.Checks) != 0 || !s.PublicTCP {
+		t.Fatal("missing independent TUN grant")
+	}
+	enabled = false
+	if _, err := c.manageClient(clientChange{Action: "edit", ID: r.ID, Serial: r.Serial, Label: r.ID, TUN: &enabled, Public: true}); err != nil {
+		t.Fatal(err)
+	}
+	updated := c.clients.records["Phone"]
+	if updated.tunAllowed() || updated.Revision == r.Revision || updated.Settings.Scope != "proxy" {
+		t.Fatal("grant not revoked")
+	}
+}

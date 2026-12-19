@@ -1,5 +1,19 @@
 # Changes
 
+## Unreleased
+
+- Use a common side panel for editing and reviewing server settings, routes, rules, groups and device permissions. Preserve inputs on Back and show permissions before generating a QR code.
+- Support a clean server without placeholder rules on macOS 36 and Android 16 when public TCP is explicitly granted. Keep the compatibility check optional and retain existing profiles.
+- Offer optional installation of the network and update helpers. Discover tunnel addresses at runtime and request explicit selection for unrecognized interfaces.
+
+- Include optional NGate, Amnezia and SSH routing helpers and desktop VPN startup in Linux packages. Preview and enable selected features with `multipassport routes`.
+
+- Check TUN and DNS through a single-use internal probe and a fresh mTLS session on macOS build 35 and Android build 15. Preserve legacy permissions. External targets are optional for manual diagnostics on updated clients.
+
+- Configure connections and VPN transports together. Choose an ordered list of connections per rule or use the shared queue.
+- Add optional rule groups with inherited routes, bulk selection, move, enable, disable and delete. Preserve effective routes on ungrouping.
+- Migrate existing profiles in the editor or via `-export-routing`. Retain connection IDs, rule precedence and existing device permissions. Update terminology on macOS and Android without changing stored preferences.
+
 ## 2.3.0-rc.2 · Server release candidate
 
 - Discover VPN services and manage exits and chains from the admin console. Keep new exits outside active groups until explicitly assigned.

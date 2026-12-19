@@ -1,5 +1,5 @@
 import { matchesIdentity } from './appRules.mjs'
-import { ruleTitle } from './conditions.mjs'
+import { ruleRows, ruleTitle } from './conditions.mjs'
 import { trafficStatus, matchesTraffic } from './diagram.mjs'
 
 export function trafficRows(d, filter) {
@@ -36,14 +36,14 @@ export function reservePath(d) {
     path:(reserve?backup:primary).map(k=>routing.names[k]).join(' → ') }
 }
 
-export function changeList(before,after) {
+export function changeList(before,after,clients=[]) {
   const changed=(a,b)=>JSON.stringify(a)!==JSON.stringify(b)
   const changes=[]
   const details=[]
   for (const [label,a,b] of [
     ['Интерфейс',before.routing.names,after.routing.names],
-    ['Группа',before.groups,after.groups],
-    ['Цепочка',before.routing.chains,after.routing.chains],
+    ['Подключение',before.groups,after.groups],
+    ['Маршрут',before.routing.chains,after.routing.chains],
     ['Проверка VPN',before.health,after.health],
   ]) {
     for(const id of new Set([...Object.keys(a||{}),...Object.keys(b||{})])) {
@@ -68,16 +68,61 @@ export function changeList(before,after) {
   for(const [k,name] of [['defaultGroups','Общая очередь'],['failover','Резервный транспорт'],['notify','Уведомления']])
     if(changed(before.routing[k],after.routing[k]))changes.push(name)
   if(before.timeoutSeconds!==after.timeoutSeconds)details.push('Тайм-аут · '+after.timeoutSeconds+' с')
+  const previous=before.routing.ruleGroups||{},next=after.routing.ruleGroups||{}
+  for(const id of new Set([...Object.keys(previous),...Object.keys(next)])){
+    if(changed(previous[id],next[id]))details.push((!next[id]?'Расформировать':!previous[id]?'Создать':'Изменить')+' группу правил · '+(next[id]||previous[id]).name)
+  }
   const key=r=>JSON.stringify([r.device,r.match,r.app,r.appMatch,r.port,r.protocol])
   const old=new Map((before.rules||[]).map(r=>[key(r),r]))
-  const describe=r=>ruleTitle(r)+' · '+(r.device||'Все устройства')
+  const describe=(r,cfg=after)=>{
+    const scope=r.device?clients?.find(c=>c.id===r.device)?.label||r.device:'Все устройства'
+    const path=r.localInterface?'Напрямую с устройства · '+({wifi:'Wi-Fi',ethernet:'Ethernet',auto:'Авто'})[r.localInterface]:
+      r.via==='auto'?'Общая очередь':[r.via,...(r.fallbackGroups||[])].filter(Boolean).map(k=>cfg.routing.names[k]||k).join(' → ')
+    return [ruleTitle(r),scope,path].filter(Boolean).join(' · ')
+  }
+  // The editor represents a domain and its wildcard as one row. Only combine
+  // matching conditions that are undergoing the same operation.
+  const operations=new Map()
+  function collect(action,r){
+    if(!operations.has(action))operations.set(action,[])
+    operations.get(action).push(r)
+  }
   for(const r of after.rules){
     const prev=old.get(key(r))
-    if(changed(prev,r))details.push((!prev?'Добавить':r.disabled?'Выключить':prev.disabled?'Включить':'Изменить')+' · '+describe(r))
+    if(changed(prev,r))collect(!prev?'Добавить':r.disabled&&!prev.disabled?'Выключить':!r.disabled&&prev.disabled?'Включить':'Изменить',r)
     old.delete(key(r))
   }
-  for(const r of old.values())details.push('Удалить · '+describe(r))
-  if(!details.length&&changed(before.rules||[],after.rules))details.push('Порядок правил')
+  for(const r of old.values())collect('Удалить',r)
+  for(const [action,rows] of operations){
+    for(const r of ruleRows(rows))details.push(action+' · '+describe(r,action==='Удалить'?before:after))
+  }
+  if(!operations.size&&changed(before.rules||[],after.rules))details.push('Порядок правил')
   // Routing, health and group order already have specialised review sections.
   return {count:changes.length+details.length, details}
+}
+
+// A successful response may still be the site's sign-in page.
+export function probeMessage({error,status,steps}) {
+  if(error){
+    if(/certificate|сертификат|x509/i.test(error))return 'Не удалось подтвердить сертификат сайта. Проверьте адрес и время на сервере.'
+    if(/dns|lookup|разрешить имя|no such host/i.test(error))return 'Не удалось найти адрес сайта. Проверьте написание домена и DNS выбранной сети.'
+    if(/timeout|timed out|тайм-аут|истекло/i.test(error))return 'Ответ не пришёл вовремя. Повторите проверку через другое подключение.'
+    return 'Проверка прервалась. Проверьте выбранное подключение и повторите попытку.'
+  }
+  if(status===401)return 'Сайт требует входа. Откройте его в браузере на устройстве.'
+  if(status===403)return 'Сайт ответил, но отказал в доступе. Проверьте вход в браузере или выберите другое подключение.'
+  if(status===404)return 'Сайт ответил, но страница не найдена. Проверьте адрес.'
+  if(status===429)return 'Сайт ограничил частоту запросов. Повторите проверку позже.'
+  if(status>=500)return 'На стороне сайта или его шлюза произошла ошибка. Повторите проверку позже.'
+  if(status>=400)return 'Сайт отклонил запрос. Проверьте адрес страницы.'
+  if(status>=300)return 'Сайт перенаправил запрос. Получение конечной страницы не подтверждено.'
+  if(status>=200)return steps?.length>1?'После перенаправления получен ответ сайта.':'Сайт ответил на запрос сервера.'
+  return 'Не удалось получить итоговый ответ сайта.'
+}
+
+export function usageText(cfg,id){
+  const position=(cfg.routing.defaultGroups||['default']).indexOf(id)
+  const count=ruleRows((cfg.rules||[]).filter(r=>!r.disabled&&(r.via===id||r.fallbackGroups?.includes(id)))).length
+  const uses=[position>=0&&('Общая очередь · № '+(position+1)),count>0&&('Правил · '+count)]
+  return uses.filter(Boolean).join(' · ')||'Вне очереди и активных правил'
 }

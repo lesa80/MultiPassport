@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -45,19 +46,16 @@ func TestVirtualLink(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(s.Checks) == 0 {
-			t.Fatal("нет контрольного адреса в профиле")
+		if !s.TUNEnabled() {
+			t.Fatal("TUN disabled")
 		}
-		address, err := device.Address(s.Checks[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		name, port, err := net.SplitHostPort(address)
-		if err != nil || port != "443" {
-			t.Fatal("ожидается контрольное имя на порту 443")
-		}
-		host, profile = name, s
+		profile = s
 		h.Client = c
+	} else {
+		profile.TUN = true
+		profile.Device = "client"
+		profile.Revision = "binding"
+		h.Client = internalTestServer(t, profile)
 	}
 	h.Names = packet.NewNames(profile, false)
 	receiver, err := core.CreateStack(&core.Config{LinkEndpoint: right, TransportHandler: h})
@@ -82,32 +80,77 @@ func TestVirtualLink(t *testing.T) {
 	}
 	defer dns.Close()
 	dns.SetDeadline(time.Now().Add(2 * time.Second))
-	for _, tc := range []struct {
-		name string
-		typ  dnsmessage.Type
-		n    int
-		code dnsmessage.RCode
-	}{{host + ".", dnsmessage.TypeA, 1, 0}, {host + ".", dnsmessage.TypeAAAA, 0, 0}, {"test.local.", dnsmessage.TypeA, 0, dnsmessage.RCodeRefused}} {
-		q := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName(tc.name), Type: tc.typ, Class: dnsmessage.ClassINET}}}
-		b, _ := q.Pack()
-		if _, err = dns.Write(b); err != nil {
-			t.Fatal(err)
+	ticket := h.BeginProbe()
+	question := packet.ProbeName(ticket) + "."
+	if os.Getenv("MP_LIVE") != "1" {
+		for _, tc := range []struct {
+			name string
+			typ  dnsmessage.Type
+			n    int
+			code dnsmessage.RCode
+		}{{host + ".", dnsmessage.TypeA, 1, 0}, {host + ".", dnsmessage.TypeAAAA, 0, 0}, {"test.local.", dnsmessage.TypeA, 0, dnsmessage.RCodeRefused}} {
+			q := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName(tc.name), Type: tc.typ, Class: dnsmessage.ClassINET}}}
+			b, _ := q.Pack()
+			if _, err = dns.Write(b); err != nil {
+				t.Fatal(err)
+			}
+			buf := make([]byte, 1024)
+			n, err := dns.Read(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var a dnsmessage.Message
+			if a.Unpack(buf[:n]) != nil || len(a.Answers) != tc.n || a.RCode != tc.code {
+				t.Fatalf("bad DNS response %+v", a)
+			}
+			if tc.n == 1 && a.Answers[0].Body.(*dnsmessage.AResource).A == h.Peer.As4() {
+				t.Fatal("wrong address")
+			}
 		}
-		buf := make([]byte, 1024)
-		n, err := dns.Read(buf)
+	}
+	query := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName(question), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}}}
+	data, _ := query.Pack()
+	if _, err = dns.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 1024)
+	n, err := dns.Read(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer dnsmessage.Message
+	if answer.Unpack(buf[:n]) != nil || len(answer.Answers) != 1 {
+		t.Fatal("missing internal answer")
+	}
+	ip := answer.Answers[0].Body.(*dnsmessage.AResource).A
+	if ip != [4]byte{198, 18, 0, 3} {
+		t.Fatal("unexpected internal address")
+	}
+	dest.Addr = tcpip.AddrFrom4(ip)
+	dest.Port = 443
+	exchange := func(request string) bool {
+		conn, err := gonet.DialContextTCP(ctx, sender, dest, ipv4.ProtocolNumber)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var a dnsmessage.Message
-		if a.Unpack(buf[:n]) != nil || len(a.Answers) != tc.n || a.RCode != tc.code {
-			t.Fatalf("bad DNS response %+v", a)
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(4 * time.Second))
+		if _, err = io.WriteString(conn, request); err != nil {
+			return false
 		}
-		if tc.n == 1 && a.Answers[0].Body.(*dnsmessage.AResource).A == h.Peer.As4() {
-			t.Fatal("wrong address")
-		}
+		var reply [32]byte
+		_, err = io.ReadFull(conn, reply[:])
+		return err == nil && string(reply[:]) == ticket[32:]
 	}
-	if profile.Revision == "" {
+	if exchange(ticket[32:]) || !exchange(ticket[:32]) || exchange(ticket[:32]) {
+		t.Fatal("challenge mismatch or replay")
+	}
+	if os.Getenv("MP_LIVE") != "1" || len(profile.Checks) == 0 || os.Getenv("MP_TEST_EXTERNAL") != "1" {
 		return
+	}
+	host, _, err = net.SplitHostPort(profile.Checks[0])
+	if err != nil {
+		t.Fatal(err)
 	}
 	virt, _ := h.Names.Assign(host)
 	dest.Addr = tcpip.AddrFrom4(virt.As4())

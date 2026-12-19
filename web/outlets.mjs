@@ -24,6 +24,7 @@ export function dependencies(cfg, id) {
 }
 
 export function outletDraft(cfg, original, id, input) {
+  const groups={...cfg.groups}
   const exits = {...cfg.exits}, exitEdits = {...cfg.exitEdits}, health = {...cfg.health}
   const names = {...cfg.routing.names}, chains = {...cfg.routing.chains}
   const routing = {...cfg.routing, names, chains}
@@ -36,7 +37,7 @@ export function outletDraft(cfg, original, id, input) {
     delete exits[id]
     delete names[id]
     delete health[id]
-    return {exits,exitEdits,health,routing}
+    return {exits,exitEdits,health,routing,groups}
   }
   const {name,probe,kind} = input
   const old = exits[id]
@@ -67,8 +68,14 @@ export function outletDraft(cfg, original, id, input) {
     let title=name
     for(let n=2;used.includes(title.toLowerCase());n++) title=name.slice(0,74)+' · '+n
     names[path]=title
+    if (cfg.routing.connections) {
+      if(Object.keys(groups).some(k=>names[k].toLowerCase()===name.toLowerCase()))throw Error('Подключение с таким названием уже есть')
+      const key='connection-'+crypto.randomUUID()
+      groups[key]=[path]
+      names[key]=name
+    }
   }
   names[id]=name
   exits[id]=e
-  return {exits,exitEdits,health,routing}
+  return {exits,exitEdits,health,routing,groups}
 }

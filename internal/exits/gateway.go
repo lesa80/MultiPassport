@@ -47,7 +47,7 @@ func (c Config) GatewayPlan(ctx context.Context, id string) (Link, []string, err
 	if err != nil {
 		return Link{}, nil, err
 	}
-	dev, err := e.checkUnderlay(ctx, devs, all, false)
+	dev, err := e.checkUnderlay(ctx, devs, all, false, "")
 	if err != nil {
 		return Link{}, nil, err
 	}
@@ -85,7 +85,7 @@ func publicPeers(ips []net.IP) ([]string, error) {
 
 // The graphical VPN client owns the outer TCP socket, not its TUN service.
 // Verify both the source on the established socket and the unforced route.
-func (e Exit) clientPath(ctx context.Context, allowed []string, all []Link) (string, error) {
+func (e Exit) clientPath(ctx context.Context, allowed []string, all []Link, expectedTable string) (string, error) {
 	data, err := exec.CommandContext(ctx, "ss", "-Hntp4", "state", "established", "dport", "=", "443").Output()
 	if err != nil {
 		return "", err
@@ -104,7 +104,7 @@ func (e Exit) clientPath(ctx context.Context, allowed []string, all []Link) (str
 		}
 		// With a managed gateway the dedicated table is mandatory.
 		// Otherwise establishedPath still checks both the source and physical NIC.
-		if json.Unmarshal(out, &routes) != nil || len(routes) != 1 || (e.GatewayHost != "" && routes[0].Table != GatewayTable) {
+		if json.Unmarshal(out, &routes) != nil || len(routes) != 1 || (expectedTable != "" && routes[0].Table != expectedTable) {
 			return "", fmt.Errorf("нет прямого маршрута MultiPassport к %s", remote)
 		}
 		return routes[0].Device, nil

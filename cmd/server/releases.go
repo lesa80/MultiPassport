@@ -17,16 +17,28 @@ type releaseRequest struct {
 	Tag    string `json:"tag,omitempty"`
 }
 
+// Local previews can opt into the installed release's updater only when
+// built for that exact package. Regular standalone builds remain independent.
+var localPackageBase string
+
 func packageVersion() string {
 	exe, err := os.Executable()
-	if err != nil || exe != releaseLib+"server" {
+	if err != nil || (exe != releaseLib+"server" && localPackageBase == "") {
 		return ""
 	}
 	data, err := os.ReadFile(releaseLib + "package-version")
 	if err != nil {
 		return ""
 	}
-	return strings.Replace(strings.TrimSpace(string(data)), "~rc", "-rc.", 1)
+	base := strings.TrimSpace(string(data))
+	version := strings.Replace(base, "~rc", "-rc.", 1)
+	if exe != releaseLib+"server" {
+		if base != localPackageBase {
+			return ""
+		}
+		return version + " · локальная сборка"
+	}
+	return version
 }
 
 func releaseCommand(ctx context.Context, q releaseRequest, apply bool) (json.RawMessage, error) {

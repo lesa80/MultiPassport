@@ -18,6 +18,7 @@ func (c Config) Revision() string {
 }
 
 type Config struct {
+	SystemRoutes   []SystemRoute           `json:"systemRoutes,omitempty"`
 	Health         map[string]HealthPolicy `json:"health,omitempty"`
 	Routing        *Routing                `json:"routing,omitempty"`
 	Rules          []Rule                  `json:"rules,omitempty"`
@@ -123,7 +124,10 @@ func Load(r io.Reader) (Config, error) {
 	if err := c.validateHealth(); err != nil {
 		return c, err
 	}
-	return c, c.validateTransports()
+	if err := c.validateTransports(); err != nil {
+		return c, err
+	}
+	return c, c.ValidateSystemRoutes()
 }
 
 func validIP(s string) bool {

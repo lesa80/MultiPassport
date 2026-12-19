@@ -41,9 +41,16 @@ class FirstRunTests(unittest.TestCase):
         self.assertIn(("start", setup.UNIT), self.calls)
         self.assertEqual((self.config / "listener.env").read_text(), f"MP_LISTEN=127.0.0.1:{self.port}\n")
         profile = json.loads((self.config / "exits.json").read_text())
-        self.assertEqual(profile["groups"], {"default": ["direct"]})
-        self.assertEqual(profile["rules"][0]["via"], "default")
+        self.assertEqual(profile["groups"], {"default": ["path-1"]})
+        self.assertEqual(profile["routing"]["names"]["default"], "Физическая сеть")
+        self.assertEqual(profile["routing"]["chains"]["path-1"], ["direct"])
+        self.assertEqual(profile["rules"], [])
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o700)
+
+    def test_legacy_check_is_explicit(self):
+        setup.create("Old clients", "127.0.0.1", self.port, "", False, True)
+        profile = json.loads((self.config / "exits.json").read_text())
+        self.assertEqual(profile["rules"], [{"match": "example.org", "port": 443, "via": "default"}])
 
     def test_existing_identity_preserved(self):
         self.setup_server()

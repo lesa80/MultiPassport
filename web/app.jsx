@@ -1,5 +1,7 @@
+import {SetupDrawer,ProfileReview,WizardSteps} from './SetupDrawer.jsx'
 import notices from '../build/bin/NOTICES.txt'
 import serverIcon from '../tray/multipassport-server.svg'
+import SystemRoutes from './SystemRoutes.jsx'
 import SSHReturn from './SSHReturn.jsx'
 import { version } from './package.json'
 import Clients, {roles} from './Clients'
@@ -48,7 +50,8 @@ import {
 } from 'lucide-react'
 import '@mantine/core/styles.css'
 import './app.css'
-import { trafficRows, findRule, changeList, reservePath } from './navigation.mjs'
+import {ReviewActions} from './ReviewActions.jsx'
+import { probeMessage, trafficRows, findRule, changeList, reservePath } from './navigation.mjs'
 import {states,missingExit} from './diagram.mjs'
 import Diagram from './Diagram.jsx'
 import Grid, { GridSession } from './Grid.jsx'
@@ -58,6 +61,7 @@ import { androidIdentity, publisher, appKey, matchesIdentity, processName as app
 import Rules, {GroupOrderReview, ruleOrderText} from './Rules.jsx'
 import Routing from './Routing.jsx'
 import './workspace.css'
+import './systemRoutes.css'
 import {HealthSettings, HealthReview, healthLabel} from './Health.jsx'
 document.querySelector('link[rel="icon"]')?.setAttribute('href', serverIcon)
 
@@ -84,11 +88,10 @@ function Licenses() {
 const navSections = {diagram:'Сервер',rules:'Маршрутизация',log:'Мониторинг'}
 const nav = [
   ['diagram', 'Схема подключений', Waypoints],
-  ['connections', 'Выходы', Network],
+  ['connections', 'Подключения', Network],
   ['clients', 'Устройства', Monitor],
   ['rules', 'Правила', SlidersHorizontal],
-  ['groups', 'Группы', Layers],
-  ['chains', 'Цепочки', Route],
+  ['system-routes', 'Системные маршруты', Route],
   ['log', 'Соединения', Activity],
   ['tests', 'Диагностика', Stethoscope],
   ['settings', 'Настройки', Settings],
@@ -96,8 +99,16 @@ const nav = [
 function pageFromHash() {
   const id = location.hash.slice(1).split('/')[0]
   if (id === 'overview') return 'connections'
-  if (id === 'routes') return 'groups'
+  if (['groups','chains','routes'].includes(id)) return 'connections'
   return nav.some(([key]) => key === id) ? id : 'diagram'
+}
+const pageIntro={
+  connections:'Выберите путь для каждого подключения. Ниже можно проверить, как работают сети сервера.',
+  clients:'Добавьте устройство по QR-коду или выберите его в списке, чтобы настроить доступ и проверить связь.',
+  rules:'Выберите, через какое подключение открывать сайт или приложение.',
+  log:'Выберите соединение, чтобы увидеть его путь, сработавшее правило и причину ошибки.',
+  tests:'Проверьте, отвечает ли сайт через выбранное подключение сервера.',
+  settings:'Управляйте параметрами сервера и проверьте установленную версию.',
 }
 const NameContext = React.createContext({})
 const formatter = names => id => id==='@device' ? 'Напрямую с устройства' : Object.hasOwn(names,id) ? names[id] : id === 'auto' ? 'По правилам' : id || '—'
@@ -136,13 +147,20 @@ function ServerSettings({d, refresh, done}) {
   const [draft, edit] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
+  const [review,check] = useState(null)
   const value = draft || d.serverInfo
+  const stale=review&&[d.serverInfo.name,d.serverInfo.external,d.pairAddress].join('\n')!==review
   function update(field, text) {
     edit({...value, [field]: text})
     fail('')
   }
   async function save(e) {
     e.preventDefault()
+    if(!draft||stale||busy)return
+    if(!review){
+      check([d.serverInfo.name,d.serverInfo.external,d.pairAddress].join('\n'))
+      return
+    }
     setBusy(true)
     try {
       await api('config', {apply: true, serverInfo: draft})
@@ -152,21 +170,31 @@ function ServerSettings({d, refresh, done}) {
     } catch (e) { fail(e.message) }
     finally { setBusy(false) }
   }
-  return <Box>
-    <form className="stack pad" onSubmit={save}>
-      <TextInput label="Название сервера" required maxLength={48} value={value.name}
+  return <form className="stack" onSubmit={save}>
+      <WizardSteps step={review?2:1}/>
+      {review?<><b>Проверьте адреса для устройств</b>
+        <dl className="setupSummary">
+          <div><dt>Название сервера</dt><dd>{value.name}</dd></div>
+          <div><dt>Локальный адрес</dt><dd>{d.pairAddress}</dd></div>
+          <div><dt>Внешний адрес</dt><dd>{value.external||'Не задан'}</dd></div>
+        </dl>
+        <p>Устройства с внешним доступом получат обновлённые параметры. Проброс порта на роутере настраивается отдельно.</p>
+        {stale&&<Alert color="orange">Адреса на сервере изменились. Закройте и заново откройте настройки.</Alert>}
+      </>:<>
+      <p>Клиенты получают имя и адреса автоматически. Если подключаетесь только из локальной сети, оставьте внешний адрес пустым.</p>
+      <TextInput label="Название сервера"  required maxLength={48} value={value.name}
         onChange={e => update('name',e.currentTarget.value)} />
       <TextInput label="Локальный адрес" value={d.pairAddress} readOnly />
       <TextInput label="Внешний IPv4 и порт" placeholder="203.0.113.10:9999"
         value={value.external} onChange={e => update('external',e.currentTarget.value)}
-        description="Адрес и порт на роутере. Передаются только устройствам с внешним доступом." />
+        description="Для подключения из интернета настройте переадресацию порта на роутере. Адрес получат устройства с внешним доступом." />
+      </>}
       {error && <Alert color="red">{error}</Alert>}
-      {draft && <div style={{display:'flex',gap:10}}>
-        <Button type="submit" loading={busy} disabled={!value.name.trim()}>Сохранить</Button>
-        <Button variant="default" disabled={busy} onClick={()=>{edit(null);fail('')}}>Отмена</Button>
-      </div>}
+      <div className="setupActions">
+        <Button type="button" variant="default" disabled={busy} onClick={()=>{if(review)check(null);else done();fail('')}}>{review?'Назад':'Отмена'}</Button>
+        <Button type="submit" loading={busy} disabled={!draft||!value.name.trim()||!!stale}>{review?'Сохранить и применить':'Проверить изменения'}</Button>
+      </div>
     </form>
-  </Box>
 }
 
 async function api(path, payload) {
@@ -277,6 +305,19 @@ function Path({ e }) {
   )
 }
 const eventExit = (e, label) => fromDevice(e) ? deviceMedium(e) || 'Устройство' : label(e.exit)
+function EventSummary({row}) {
+  const label=useLabel()
+  const via=fromDevice(row)?'Напрямую с устройства':row.exit?'Через сервер · '+label(row.exit):
+    row.end?'Выход не определён':'Выбор подключения'
+  return <div className="routeReason">
+    <b>{via}</b>
+    {row.group&&row.via&&row.via!=='auto'&&row.group!==row.via&&<span>Сработал резерв · {label(row.group)}</span>}
+    {row.client==='Диагностика'&&row.end?<span>{probeMessage(row)}</span>:
+      row.error&&<span>{/dns|lookup|no such host/i.test(row.error)?'Проверьте доменное имя и DNS сети.':
+        'Соединение завершилось с ошибкой. Проверьте доступность выбранной сети.'}</span>}
+  </div>
+}
+
 function Facts({ items }) {
   return (
     <dl>
@@ -312,8 +353,8 @@ function Events({ d, pick, tests = false, focus, tools }) {
     {id:'network',title:'Протокол',hidden:true,width:130,value:networkOf},
     {id:'ip',title:'IP',value:e=>ipOf(e.remote)||'—',hidden:true},
     {id:'rule',title:'Условие',value:condition,hidden:true,width:192},
-    {id:'via',title:'Группа',value:e=>label(e.group||e.via),hidden:true},
-    {id:'chain',title:'Цепочка',value:e=>label(e.chain),hidden:true},
+    {id:'via',title:'Подключение',value:e=>label(e.group||e.via),hidden:true},
+    {id:'chain',title:'Маршрут',value:e=>label(e.chain),hidden:true},
     ...(!tests ? [{...eventPath(label),width:175,render:e=><span className="eventPath">{eventPath(label).render(e)}<span>{eventExit(e,label)}<small>{e.device}{e.group&&e.group!==e.via?' · Резерв':''}</small></span></span>}] : []),
     {id:'attempts',title:'Попытки',hidden:true,value:e=>e.triedGroups?.map(label).join(' → ')||'—'},
     {id:'exit',title:'Выход',hidden:!tests,width:116,value:e=>eventExit(e,label),render:e=><>{eventExit(e,label)}<small>{e.device}</small>{e.group&&e.group!==e.via&&<small className="usedReserve">Резерв · {label(e.group)}</small>}</>},
@@ -326,13 +367,14 @@ function Events({ d, pick, tests = false, focus, tools }) {
   ]
   const groups=[
     ['source','По устройствам'],['app','По приложениям'],['host','По адресам',e=>ipOf(e.target)],
-    ['network','По протоколам'],['ip','По IP'],['via','По группам'],['rule','По условиям'],['exit','По выходам'],['chain','По цепочкам'],['status','По результату']
+    ['network','По протоколам'],['ip','По IP'],['via','По подключениям'],['rule','По условиям'],['exit','По выходам'],['chain','По маршрутам'],['status','По результату']
   ].map(([id,title,value])=>({id,title,value:value||columns.find(c=>c.id===id).value}))
   return <Box>
     <Grid name={tests?'tests':'events'} beforeSearch={tools} noSearch={!!tools} rows={rows} cols={columns} groups={groups} getKey={r=>r.id}
+      empty={tests?'Проверок пока нет. Укажите сайт и нажмите «Проверить».':tools?'Соединений нет. Проверьте фильтры или откройте сайт с подключённого устройства.':'Соединений пока нет.'}
       placeholder="Домен, IP, клиент, условие" live onRow={(e,frozen)=>pick(frozen?{...e,frozen}:e)} summary={aggregate}
       search={e=>[e.client,e.appIdentity?.label,e.appIdentity?.team,e.appIdentity?.code,e.appIdentity?.application,e.externalIP,e.rule,e.error,e.remote,e.device,e.path?.join(' '),e.via,e.groupOrder?.map(label).join(' ')].join(' ')}
-      quick={tools?[]:[...(!tests ? [{id:'deviceDirect',label:'С устройства',test:fromDevice},{id:'external',label:'Внешние подключения',test:e=>!!e.externalIP}] : []),{id:'errors',label:'Ошибки',test:problem},{id:'reserve',label:'Резервная группа',test:e=>e.group&&e.group!==e.via},{id:'active',label:'Активные',test:e=>!e.end},{id:'done',label:'Завершённые',test:e=>!!e.end&&!problem(e)}]}/>
+      quick={tools?[]:[...(!tests ? [{id:'deviceDirect',label:'С устройства',test:fromDevice},{id:'external',label:'Внешние подключения',test:e=>!!e.externalIP}] : []),{id:'errors',label:'Ошибки',test:problem},{id:'reserve',label:'Резервное подключение',test:e=>e.group&&e.group!==e.via},{id:'active',label:'Активные',test:e=>!e.end},{id:'done',label:'Завершённые',test:e=>!!e.end&&!problem(e)}]}/>
   </Box>
 }
 function Applications({d,jump,tools}){
@@ -357,7 +399,7 @@ function Applications({d,jump,tools}){
     {id:'app',title:'Приложение',width:245,value:c=>c.name,essential:true,
       render:c=><><b>{c.name}</b>{c.appMatch && <small>{[...c.processes].join(', ')} · {publisher(c.appMatch)}</small>}</>},
     {id:'source',title:'Устройство',value:c=>c.source},
-    {id:'route',title:'Группы и выходы',width:190,value:c=>[...c.groups,...c.exits].join(' '),render:c=><>{[...c.groups].join(', ')||'—'}<small>{[...c.exits].join(', ')}</small></>},
+    {id:'route',title:'Подключения и выходы',width:190,value:c=>[...c.groups,...c.exits].join(' '),render:c=><>{[...c.groups].join(', ')||'—'}<small>{[...c.exits].join(', ')}</small></>},
     {id:'last',title:'Последнее',hidden:true,value:c=>c.last,text:c=>time(c.last),desc:true},
     {id:'active',title:'Активные',value:c=>c.active,desc:true},
     {id:'total',title:'Всего',value:c=>c.total,desc:true,width:110},
@@ -366,7 +408,7 @@ function Applications({d,jump,tools}){
     {id:'create',title:'Действия',fixed:true,width:152,render:c=>c.id&&Object.hasOwn(d.devices,c.id)?<Button size="xs" variant="light" onClick={e=>{e.stopPropagation();jump('rules',c.id,c.app,c.appMatch)}}>Создать правило</Button>:null}
   ]
   return <Box>
-    <Grid name="clients" beforeSearch={tools} noSearch search={c=>[...c.processes,c.appMatch?.team,c.appMatch?.id].join(' ')} onRow={c=>jump('log',c.id,c.app,c.appMatch)} cols={cols} rows={[...grouped.values()]} getKey={c=>c.key} live
+    <Grid name="clients" empty="Приложений пока нет. Откройте приложение на подключённом устройстве или измените фильтры." beforeSearch={tools} noSearch search={c=>[...c.processes,c.appMatch?.team,c.appMatch?.id].join(' ')} onRow={c=>jump('log',c.id,c.app,c.appMatch)} cols={cols} rows={[...grouped.values()]} getKey={c=>c.key} live
       groups={[{id:'source',title:'По устройствам',value:c=>c.source,hide:'source'},{id:'app',title:'По приложениям',value:c=>c.app}]}
       summary={xs=><small>Активно · {xs.reduce((n,x)=>n+x.active,0)}　↓ {size(xs.reduce((n,x)=>n+x.down,0))}　↑ {size(xs.reduce((n,x)=>n+x.up,0))}</small>}/>
   </Box>
@@ -414,7 +456,7 @@ function TransportReview({ paths, before, after, peer }) {
 function ChangedRoutes({before,after}) {
   const changes = []
   if(before.routing.failover!==after.routing.failover||!!before.routing.notify!==!!after.routing.notify) changes.push(<div key="failover-change">
-    <b>Резервный транспорт VPN</b><small>{after.routing.failover?'Группа «'+after.routing.names[after.routing.failover]+'» · автоматическое переключение для всех устройств, возврат вручную · уведомления '+(after.routing.notify?'включены':'выключены'):'Выключен'}</small>
+    <b>Резервный транспорт VPN</b><small>{after.routing.failover?'Подключение «'+after.routing.names[after.routing.failover]+'» · автоматическое переключение для всех устройств, возврат вручную · уведомления '+(after.routing.notify?'включены':'выключены'):'Выключен'}</small>
   </div>)
   function compare(kind,old,next) {
     for (const id of new Set([...Object.keys(old),...Object.keys(next)])) {
@@ -428,8 +470,8 @@ function ChangedRoutes({before,after}) {
   const faces = Object.keys(before.routing.names).filter(id=>!before.groups[id]&&!before.routing.chains[id]&&after.routing.names[id])
   const same = Object.fromEntries(faces.map(id=>[id,[]]))
   compare('Интерфейс',same,same)
-  compare('Цепочка',before.routing.chains,after.routing.chains)
-  compare('Группа',before.groups,after.groups)
+  compare('Маршрут',before.routing.chains,after.routing.chains)
+  compare('Подключение',before.groups,after.groups)
   return changes.length ? <div className="mp-changes">{changes}</div> : null
 }
 
@@ -454,9 +496,12 @@ function Reader({d, error, refresh, loading}) {
         <h1>{routing?'Маршрутизация':observer?'Общий журнал':'Мои соединения'}</h1>
         {observer&&<Button variant="default" onClick={()=>show(!routing)}>{routing?'Журнал':'Маршрутизация'}</Button>}
       </div>
+      <small>{routing?'Порядок подключений и правила сервера доступны для просмотра.':
+        observer?'В журнале видны все устройства. Выберите строку для просмотра пути.':
+        'Здесь видны только соединения вашего устройства. Выберите строку для просмотра пути.'}</small>
       {error&&<Alert color="orange">{error}</Alert>}
       {routing&&observer ? <>
-        <Box title="Группы и цепочки">
+        <Box title="Подключения">
           <div className="pad stack">
             <b>Общая очередь · {(d.routing.defaultGroups||['default']).map(label).join(' → ')}</b>
             {Object.entries(d.groups).map(([id,ids])=><div key={id}><b>{label(id)}</b>
@@ -470,7 +515,7 @@ function Reader({d, error, refresh, loading}) {
               {id:'address',title:'Назначение',essential:true,value:ruleTitle},
               {id:'app',title:'Приложение',hidden:true,filterWhenHidden:true,value:r=>r.app||'Все'},
               {id:'scope',title:'Устройство',value:r=>r.device||'Все'},
-              {id:'groups',title:'Группы',value:r=>ruleOrderText(r,d.routing)},
+              {id:'groups',title:'Подключения',value:r=>ruleOrderText(r,d.routing)},
               {id:'enabled',title:'Статус',value:r=>r.disabled?'Выключено':'Включено'}
             ]}/>
         </Box>
@@ -478,10 +523,11 @@ function Reader({d, error, refresh, loading}) {
     </article>
     <Drawer opened={!!row} onClose={()=>pick(null)} position="right" title="Детали соединения">
       {row&&<div className="stack"><h2>{row.target}</h2><Result e={row}/>
+        <EventSummary row={row}/>
         {row.error&&<Alert color="red">{row.error}</Alert>}
         <Facts items={[['Время',time(row.start)],['Устройство',sourceOf(row)],['Процесс',appOf(row)],
           ...(androidIdentity(row.appIdentity) ? [['Приложение',row.appIdentity.label || row.application],['Пакет Android',row.appIdentity.application],['Сертификат SHA-256',row.appIdentity.team.slice(7)]] : row.appIdentity ? [['Приложение',row.appIdentity.label || row.appIdentity.application],['ID приложения',row.appIdentity.application],['ID процесса в подписи',row.appIdentity.code],['Team ID',row.appIdentity.team]] : []),
-          ['Условие',condition(row)],['Группа',label(row.group||row.via)],['Выход',label(row.exit)],
+          ['Условие',condition(row)],['Подключение',label(row.group||row.via)],['Выход',label(row.exit)],
           ['Маршрут',<Path e={row}/>],['Адрес',row.remote],['Получено',size(row.down)],['Отправлено',size(row.up)]]}/>
       </div>}
     </Drawer>
@@ -500,6 +546,7 @@ function App() {
   const [manual,record]=useState({})
   const [historyOpen,showHistory]=useState(false)
   const [outlet,editOutlet]=useState(null)
+  const [routeDraft,setRouteDraft]=useState(null)
   const [settings,configure]=useState(null)
   const [focus,setFocus]=useState(null)
   function jump(page,device,app,appMatch) {
@@ -513,11 +560,13 @@ function App() {
     [auth, A] = useState(false),
     [key, K] = useState(''),
     [menu, M] = useState(false)
+  const previewRequest=useRef(0)
   const [entry, E] = useState(null),
     [picked, S] = useState(null),
     [draft, F] = useState(null),
     [note, N] = useState(''),
     [confirm, C] = useState(null),
+    [preview, setPreview] = useState(null),
     [busy, B] = useState(false)
   const [via, V] = useState('auto'),
     [url, U] = useState(''),
@@ -527,14 +576,14 @@ function App() {
   const fetching = useRef(false),
     sample = useRef(0)
   useEffect(() => {
-    if (!draft) return
+    if (!draft && !routeDraft) return
     const warn = (e) => {
       e.preventDefault()
       e.returnValue = ''
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [draft])
+  }, [draft,routeDraft])
   function go(id,context=null) {
     editOutlet(null)
     const target='#'+id
@@ -562,9 +611,10 @@ function App() {
         D({ ...data, updated: Date.now() })
         Err('')
         A(false)
+        return data
       }
     } catch (e) {
-      if (e.auth || deviceLogin && e.forbidden) {A(true);D(null)}
+      if (e.auth || deviceLogin && e.forbidden) {A(true);D(null);setRouteDraft(null)}
       Err(e.message)
     } finally {
       if (sample.current === seq) {
@@ -575,6 +625,8 @@ function App() {
   }
   useEffect(() => {
     function hash() {
+      previewRequest.current++
+      setPreview(null)
       editOutlet(null)
       P(pageFromHash())
       const part=location.hash.split('/')[1]
@@ -633,27 +685,46 @@ function App() {
   const selected = d.exits.find((s) => s.id === picked?.id && cfg.exits[s.id]),
     row = entry?.frozen ? entry : h.events.find((e) => e.id === entry?.id) || entry
   const choices = [
-    ...d.exits.map((e) => ({ value: e.id, label: label(e.id) })),
-    ...Object.keys(d.config.groups).map((id) => ({ value: id, label: 'Группа · ' + label(id) })),
+    ...Object.keys(d.config.groups).map((id) => ({ value: id, label: 'Подключение · ' + label(id) })),
+    ...d.exits.map((e) => ({ value: e.id, label: 'Интерфейс · ' + label(e.id) })),
   ]
   const editChoices = Object.keys(cfg.groups).map(value => ({ value, label: label(value) }))
   const title = nav.find((n) => n[0] === page)?.[1] || 'Схема подключений'
-  const changes = draft ? changeList(d.config, cfg) : {count:0,details:[]}
+  const changes = draft ? changeList(d.config, cfg, d.clients) : {count:0,details:[]}
   const reserve = reservePath(d)
   const rule = row && findRule(row,d.config.rules||[])
   const part=section.split('/')[1]
-  const capable=(d.clients||[]).filter(c=>c.online&&c.paired&&!c.blocked&&c.checks?.length&&c.runtime?.state==='connected'&&Date.now()-c.updated<40000)
+  const capable=(d.clients||[]).filter(c=>c.paired&&!c.blocked)
   const apps=part==='apps'
   const logData=page==='log'?{...d,history:{...h,events:trafficRows(d,traffic)}}:null
   const updateFilter=next=>{trafficTouched.current=true;filter(next)}
   const tools=<TrafficTools traffic={traffic} filter={updateFilter} d={d} go={go}/>
   const openLog=(next={})=>{updateFilter({...traffic,...next});go('log')}
   const openProbe=(id,address)=>{V(id);U(address||'');Y(null);go('tests')}
-  function patch(fields) {
-    F({ ...cfg, ...fields })
-    N('')
+  const staleDraft=!!draft && draft.revision!==d.revision
+  const review = preview || (confirm?.kind==='save'?confirm:null)
+  const reviewed = review?.draft
+  const staleReview = !!review && (reviewed.revision!==d.revision || review.base!==draft)
+  function patch(fields,requestReview=false,done) {
+    const next={...cfg,...fields}
+    const changed=changeList(d.config,next,d.clients).count>0
+    if(requestReview===true&&done){
+      if(busy)return
+      if(!changed||staleDraft){
+        setPreview({done,draft:next,base:draft,error:staleDraft?'Настройки изменились. Откройте редактор заново.':'Нет изменений для сохранения.'})
+      }else save(false,next,done)
+      return
+    }
+    F(changed||staleDraft ? next : null)
+    N(changed||staleDraft ? '' : 'Нет изменений для сохранения')
+    done?.()
+    if(requestReview===true&&changed&&!staleDraft&&!busy)save(false,next)
   }
-  async function save(apply) {
+  async function save(apply,cfg=draft,done) {
+    if(!cfg||busy||cfg.revision!==d.revision)return
+    const seq=++previewRequest.current
+    const stage={draft:cfg,base:draft,done,kind:'save'}
+    if(!apply&&done)setPreview({...stage,pending:true})
     B(true)
     N('')
     try {
@@ -661,7 +732,7 @@ function App() {
         exitEdits: cfg.exitEdits,
         routing: cfg.routing,
         health: cfg.health || {},
-        reviewed: apply ? confirm?.rev : undefined,
+        reviewed: apply ? review?.rev : undefined,
         revision: cfg.revision,
         timeoutSeconds: cfg.timeoutSeconds,
         rules: cfg.rules,
@@ -669,21 +740,27 @@ function App() {
         probes: Object.fromEntries(Object.entries(cfg.exits).map(([k, e]) => [k, e.probe])),
         apply,
       })
+      if(!apply&&seq!==previewRequest.current)return
       if (apply) {
         F(null)
         C(null)
+        setPreview(null)
+        done?.()
         await refresh(true)
         N('Изменения применены')
-      } else
-        C({
-          kind: 'save',
+      } else {
+        const present=done?setPreview:C
+        present({
+          ...stage,
           text: 'Изменения вступят в силу для новых соединений.',
           rev: response.revision || response,
           paths: response.paths,
           after: Object.fromEntries(Object.entries(cfg.exits).map(([id,e])=>[id,{...e,...response.edits?.[id]}])),
           peer: response.peerRoute,
         })
+      }
     } catch (e) {
+      if(done&&seq===previewRequest.current){setPreview({...stage,error:e.message});return}
       C(null)
       N(e.message)
       window.scrollTo(0,0)
@@ -750,20 +827,22 @@ function App() {
     try { await Promise.all(okay.map(checkExit)); await refresh(true) }
     finally { H(false) }
   }
+  const diagnosticPath=result?.steps?.at(-1)?.exit||result?.exit
   const quick = (
     <Box css="quick">
       <form
         className="probeForm pad"
         onSubmit={(ev) => {
           ev.preventDefault()
-          test(via, url || d.config.exits[via]?.probe || '')
+          const address=url.trim()||d.config.exits[via]?.probe
+          if(address)test(via,address)
         }}
       >
         <TextInput
           disabled={running}
           label="Адрес сайта"
           placeholder={d.config.exits[via]?.probe || 'https://example.org'}
-          required={!d.config.exits[via]}
+          required={!d.config.exits[via]?.probe}
           value={url}
           onChange={(ev) => {
             U(ev.target.value)
@@ -781,11 +860,13 @@ function App() {
             Y(null)
           }}
         />
-        <Button loading={running} type="submit" leftSection={<Play size={15} />}>
+        <Button disabled={!url.trim()&&!d.config.exits[via]?.probe} loading={running} type="submit" leftSection={<Play size={15} />}>
           Проверить
         </Button>
         {result && (
           <div className={'answer ' + (problem(result) ? 'bad' : '')} role="status">
+            <strong className="probeVerdict">{probeMessage(result)}</strong>
+            {diagnosticPath&&<div>Путь запроса · <b>{label(diagnosticPath)}</b></div>}
             <div className="answerSummary">
               <b>{result.error || 'Итог · HTTP ' + result.status + ' · ' + ms(result.end - result.start)}</b>
               {result.id && (
@@ -797,12 +878,15 @@ function App() {
             {!!result.triedGroups?.length&&<small>Попытки · {result.triedGroups.map(label).join(' → ')}</small>}
             <ProbeSteps event={result} details />
             {(result.dialMs || result.tlsMs) ? <small>{[result.dialMs && 'DNS и подключение · '+ms(result.dialMs),result.tlsMs && 'TLS · '+ms(result.tlsMs)].filter(Boolean).join('　')}</small> : null}
-            {result.steps?.length>1 && <small>Проверка выполняется без входа в аккаунт. Ответ страницы авторизации не подтверждает доступ к содержимому.</small>}
+            <small>Проверка выполняется без входа в аккаунт. Ответ сайта не подтверждает доступ к личным данным.</small>
           </div>
         )}
       </form>
     </Box>
   )
+  const caption=<div className="pageCaption"><h1>{title}</h1>
+              {pageIntro[page]&&<p>{page==='log'&&apps?'Выберите приложение, чтобы увидеть его соединения или создать для него правило.':pageIntro[page]}</p>}
+            </div>
   function content() {
     switch (page) {
       case 'diagram':
@@ -810,14 +894,14 @@ function App() {
           {...{size,time,appOf,networkOf,traffic}} filter={updateFilter} list={()=>go('log')} />
       case 'connections':
         return <>
+          <Routing key={section} d={d} cfg={cfg} patch={patch}/>
+          <div className="sectionCaption"><b>Интерфейсы сервера</b>
+            <small>Проверка открывает контрольный сайт. Нажмите на имя сети для подробностей и управления VPN.</small></div>
           <ExitList {...{d,cfg,manual,reserve,checkExit,editOutlet}} pick={S} />
           {outlet!==null && <ExitEditor {...{api,cfg,d,patch}} id={outlet} close={()=>editOutlet(null)}/>}
         </>
-      case 'groups':
-      case 'chains':
-        return <Routing key={section} d={d} cfg={cfg} patch={patch} groupsPage={page==='groups'} />
       case 'rules':
-        return <Rules key={section} focus={focus?.page==='rules'?focus:null} d={d} Box={Box} devices={d.devices || {}} cfg={cfg} patch={patch} choices={editChoices} />
+        return <Rules caption={caption} key={section} focus={focus?.page==='rules'?focus:null} d={d} Box={Box} devices={d.devices || {}} cfg={cfg} patch={patch} choices={editChoices} />
       case 'log':
         return <>
           {focus?.page==='log' && <div><Button variant="light" size="xs" onClick={()=>setFocus(null)}>{[d.clients?.find(c=>c.id===focus.device)?.label||focus.device||'Сервер',focus.app].filter(Boolean).join(' · ')} ×</Button></div>}
@@ -825,23 +909,47 @@ function App() {
             <Events tools={tools} d={logData} pick={E} focus={focus?.page==='log'?focus:null} />}
         </>
       case 'clients':
-        return <Clients key={section} initialDevice={part} runtime={section.endsWith('/runtime')} d={d} jump={jump} api={api} refresh={refresh} size={size} Box={Box}
-          configure={()=>configure('server')} />
+        return <Clients caption={caption} key={section} initialDevice={part} runtime={section.endsWith('/runtime')} d={d} jump={jump} api={api} refresh={refresh} size={size} Box={Box}
+          configuring={settings==='server'} configure={()=>configure('server')} />
+      case 'system-routes':
+        return <SystemRoutes d={d} api={api} refresh={refresh} dirty={!!draft} draft={routeDraft}
+          setDraft={setRouteDraft} openSSH={()=>configure('ssh')}/>
       case 'settings':
         return <ServerOptions {...{d,cfg,configure}}/>
       case 'tests':
         return <>
           {quick}
-          <div className="line wrap">
+          <div className="line wrap checkSources">
             <Button variant="default" size="xs" aria-expanded={historyOpen} leftSection={<History size={16}/>} onClick={()=>showHistory(!historyOpen)}>{historyOpen?'Скрыть историю':'История проверок'}</Button>
             {capable.length>0&&<Select size="xs" placeholder="Проверка с устройства" aria-label="Проверка с устройства" value={null}
-              data={capable.map(c=>({value:c.id,label:c.label}))} onChange={id=>go('clients/'+id+'/runtime')}/>}
+              data={capable.map(c=>({value:c.id,label:c.label+(c.online?'':' · офлайн')}))} onChange={id=>go('clients/'+id+'/runtime')}/>}
+            <small>{capable.length?'Выбор устройства откроет его диагностику со списком сохранённых сайтов.':'Чтобы проверить сайт с устройства, сначала подключите его в разделе «Устройства».'}</small>
           </div>
           {historyOpen && <Events tests d={d} pick={E} />}
         </>
     }
   }
+  const back=()=>preview?setPreview(null):C(null)
+  const summary=review&&<div className="stack">
+    {review.pending?<div role="status">Сервер проверяет настройки…</div>:
+      review.error?<Alert role="alert" color="red">{review.error}</Alert>:<>
+        <b>Проверка пройдена</b>
+        <p>Проверьте все изменения. {draft&&'Включены изменения из черновика. '}Сервер применит их вместе.</p>
+        <div className="mp-changes">{changeList(d.config,reviewed,d.clients).details.map((x,i)=><div key={i}>{x}</div>)}</div>
+        <HealthReview before={d.config} after={reviewed}/>
+        <GroupOrderReview before={d.config} after={reviewed}/>
+        <ChangedRoutes before={d.config} after={reviewed}/>
+        {review.paths?<TransportReview peer={review.peer} paths={review.paths} before={d.config.exits} after={review.after}/>:review.text}
+      </>}
+    {staleReview&&<Alert color="orange">Настройки изменились. Закройте редактор и проверьте актуальный профиль.</Alert>}
+    <div className="setupActions">
+      <Button variant="default" disabled={busy} onClick={back}>{preview?'Назад':'Отмена'}</Button>
+      {!review.error&&!review.pending&&<Button loading={busy} disabled={staleReview}
+        onClick={()=>save(true,reviewed,review.done)}>Сохранить и применить</Button>}
+    </div>
+  </div>
   return (
+    <ProfileReview.Provider value={preview?{busy,back,content:summary}:null}>
     <GridSession.Provider value={sessions.current}>
     <NameContext.Provider value={cfg.routing.names}>
     <div className={'shell ' + (menu ? 'show' : '')}>
@@ -866,6 +974,7 @@ function App() {
               >
                 <I size={18} />
                 {text}
+                {id==='system-routes' && routeDraft && <span className="srPending" title="Настройка маршрута не завершена" aria-label="Настройка маршрута не завершена"/>}
               </a>
             )}
           </React.Fragment>
@@ -884,7 +993,7 @@ function App() {
       </aside>
       <main>
         <header>
-          <button className="mobile plain" onClick={() => M(true)}>
+          <button aria-label="Открыть меню" className="mobile plain" onClick={() => M(true)}>
             <Menu size={22} />
           </button>
           <Server size={18} />
@@ -896,13 +1005,14 @@ function App() {
           <Mini i={RefreshCw} title="Обновить" onClick={() => refresh(true)} disabled={loading} />
         </header>
         {draft && <div className="draftBar">
-          <b>Изменения · {changes.count}</b>
+          <div><b>Черновик · {changes.count}</b>
+            <small>{staleDraft?'Профиль на сервере изменился. Отмените черновик и повторите правки.':'Изменения ещё не действуют. После проверки потребуется подтверждение.'}</small></div>
           <Button size="xs" variant="subtle" disabled={busy} onClick={()=>{F(null);N('')}}>Отменить</Button>
-          <Button size="xs" loading={busy} disabled={!changes.count} onClick={()=>save(false)}>Проверить и применить</Button>
+          <Button size="xs" loading={busy} disabled={staleDraft||!changes.count} onClick={()=>save(false)}>Проверить и применить</Button>
         </div>}
         <article className={page==='diagram'?'diagramPage':undefined}>
-          <div className="heading">
-            <h1>{title}</h1>
+          {!['clients','rules','system-routes'].includes(page) && <div className="heading">
+            {caption}
             {page==='connections' && <div className="line wrap">
               <Button
                 variant="default"
@@ -913,11 +1023,11 @@ function App() {
               >
                 Проверить доступные
               </Button>
-              <Button leftSection={<Plus size={17}/>} onClick={()=>editOutlet('')}>Добавить выход</Button>
+              <Button leftSection={<Plus size={17}/>} onClick={()=>editOutlet('')}>Добавить подключение</Button>
             </div>}
             {page==='log' && <SegmentedControl size="sm" value={apps?'apps':'list'} onChange={v=>go(v==='apps'?'log/apps':'log')}
               data={[{value:'list',label:'Список'},{value:'apps',label:'Приложения'}]}/>}
-          </div>
+          </div>}
           {(error || note) && (
             <Alert color={error ? 'red' : note==='Изменения применены' ? 'blue' : 'orange'} withCloseButton={!error} onClose={() => N('')}>
               {error || note}
@@ -926,17 +1036,18 @@ function App() {
           {content()}
         </article>
       </main>
-      <Drawer zIndex={page==="clients"?310:200} opened={!!settings} onClose={()=>configure(null)} position="right" size="lg"
-        title={{server:'Подключение клиентов',timeout:'Тайм-аут выхода',ssh:'Обратный маршрут SSH',about:'О сервере'}[settings]}>
+      <SetupDrawer reviewable={settings==='timeout'} step={settings==='timeout'?1:0} zIndex={page==="clients"?310:200} opened={!!settings} onClose={()=>configure(null)} position="right" size="lg"
+        title={{server:'Подключение клиентов',timeout:'Время ожидания подключения',ssh:'Обратный маршрут SSH',about:'О сервере'}[settings]}>
         {settings==='server' && <ServerSettings d={d} refresh={refresh} done={()=>configure(null)}/>}
         {settings==='ssh' && <SSHReturn status={d.sshReturn} api={api} refresh={refresh} Box={Box} Facts={Facts}/>}
         {settings==='about' && <Facts items={[
           ['Узел',d.host],['Версия','MultiPassport '+(d.packageVersion||version)],['Транспорт','TCP и UDP · IPv4 и IPv6'],
           ['Запуск',new Date(d.since).toLocaleString('ru-RU')],['Ревизия',d.revision?.slice(0,12)]
         ]}/>}
-        {settings==='about' && d.packageVersion && <ServerUpdates api={api} dirty={!!draft}/>}
-        {settings==='timeout' && <TimeoutEditor cfg={cfg} save={timeoutSeconds=>{patch({timeoutSeconds});configure(null)}}/>}
-      </Drawer>
+        {settings==='about' && (d.packageVersion ? <ServerUpdates api={api} dirty={!!draft||!!d.network?.confirmation}/>:
+          <Alert title="Запущена локальная сборка">Проверка из панели доступна для пакетной версии. Если на сервере установлен DEB от rc.2, выполните <code>multipassport update --check</code> в его терминале. Для установки из исходников используйте инструкцию по обновлению соответствующей сборки.</Alert>)}
+        {settings==='timeout' && <TimeoutEditor cfg={cfg} save={(timeoutSeconds,review)=>{patch({timeoutSeconds},review,()=>configure(null))}}/>}
+      </SetupDrawer>
       <Drawer
         opened={!!entry || !!picked}
         position="right"
@@ -953,23 +1064,30 @@ function App() {
             <div>
               <Result e={row} />
             </div>
+            <EventSummary row={row}/>
             {row.error && <Alert color="red">{row.error}</Alert>}
             <ProbeSteps event={row} details />
             <Facts
               items={[
                 ['Время', time(row.start)],
-                ['Протокол', networkOf(row)],
-                ['Клиент', row.client],
-                ...(row.externalIP ? [['Внешний IP клиента', row.externalIP]] : []),
+                ['Устройство', d.clients?.find(c=>c.id===row.source)?.label||sourceOf(row)],
+                ['Приложение', row.application||row.client],
                 ['Условие', condition(row)],
                 ...(row.groupOrder?.length ? [
-                  ['Порядок групп',row.groupOrder.map(label).join(' → ')],
+                  ['Порядок подключений',row.groupOrder.map(label).join(' → ')],
                   ['Попытки',row.triedGroups?.map(label).join(' → ')],
                   ['Подключено через',row.group?label(row.group):'—'],
                 ] : [['Запрошено', label(row.via)]]),
-                ['Цепочка', label(row.chain)],
+                ['Путь', <Path e={row} />],
+              ]}
+            />
+            <details><summary>Технические данные соединения</summary>
+              <Facts items={[
+                ['Протокол',networkOf(row)],
+                ['Клиент',row.client],
+                ...(row.externalIP ? [['Внешний IP клиента', row.externalIP]] : []),
+                ['Маршрут', label(row.chain)],
                 ['Выход', label(row.exit)],
-                ['Маршрут', <Path e={row} />],
                 ['Локальный адрес', row.local],
                 ['Удалённый адрес', row.remote],
                 ['DNS-сервер', row.dns],
@@ -984,6 +1102,7 @@ function App() {
                     ]),
               ]}
             />
+            </details>
             {row.failures?.map((v, i) => (
               <Alert key={i} color="orange">
                 {row.groupOrder?.includes(v.split(':')[0]) ? label(v.split(':')[0])+v.slice(v.indexOf(':')) : v}
@@ -999,7 +1118,7 @@ function App() {
             {fromDevice(row) ? <small>Соединение открыл клиент. Проверка с сервера использует другой маршрут.</small> : <Button
               variant="light"
               onClick={() => {
-                V(row.rule ? 'auto' : row.via)
+                V(!row.rule&&choices.some(choice=>choice.value===row.via)?row.via:'auto')
                 U(row.url || 'https://' + row.target + '/')
                 Y(null)
                 go('tests')
@@ -1014,35 +1133,20 @@ function App() {
           log={()=>openLog({outlet:selected.id,search:'',status:'all'})}
           vpn={action=>{S(null);vpn(selected,false,{id:selected.id,revision:d.revision,action})}} dirty={!!draft}/>}
       </Drawer>
-      <Modal
-        centered
-        opened={!!confirm}
-        onClose={() => C(null)}
-        size={confirm?.paths ? 'lg' : 'md'}
-        title={confirm?.paths ? 'Проверка цепочек VPN' : confirm?.kind === 'save' ? 'Проверка пройдена' : 'Подтвердите действие'}
-      >
-        <div className="stack">
-          {confirm?.kind==='save' && <div className="mp-changes">{changes.details.map((x,i)=><div key={i}>{x}</div>)}</div>}
-          {confirm?.kind==='save' && <HealthReview before={d.config} after={cfg}/>}
-          {confirm?.kind==='save' && <GroupOrderReview before={d.config} after={cfg}/>}
-          {confirm?.kind==='save' && <ChangedRoutes before={d.config} after={cfg}/>}
-          {confirm?.paths ? <TransportReview peer={confirm.peer} paths={confirm.paths} before={d.config.exits} after={confirm.after} /> : confirm?.text}
-          <div className="line end">
-            <Button variant="default" disabled={busy} onClick={() => C(null)}>
-              Отмена
-            </Button>
-            <Button
-              loading={busy}
-              onClick={() => (confirm.kind === 'save' ? save(true) : vpn(null, true, confirm.cmd))}
-            >
-              Подтвердить
-            </Button>
+      <SetupDrawer opened={!!confirm} step={0} busy={busy} onClose={()=>C(null)}
+        size={620} title={confirm?.kind==='save'?'Проверка изменений':'Подтвердите действие'}>
+        {confirm?.kind==='save'?summary:confirm&&<div className="stack">
+          {confirm.paths?<TransportReview peer={confirm.peer} paths={confirm.paths} before={d.config.exits} after={confirm.after}/>:confirm.text}
+          <div className="setupActions">
+            <Button variant="default" disabled={busy} onClick={()=>C(null)}>Отмена</Button>
+            <Button loading={busy} onClick={()=>vpn(null,true,confirm.cmd)}>Подтвердить</Button>
           </div>
-        </div>
-      </Modal>
+        </div>}
+      </SetupDrawer>
     </div>
     </NameContext.Provider>
     </GridSession.Provider>
+    </ProfileReview.Provider>
   )
 }
 createRoot(document.getElementById('root')).render(
@@ -1093,16 +1197,18 @@ function ExitList({d,cfg,manual,reserve,checkExit,pick,editOutlet}) {
       const stamp=recent?last.checked:monitor?.checked
       const result=s.error ? (e.type==='vpn'&&!s.attached?'Нет туннеля':s.error) :
         recent ? last.pending?'Проверяем…':last.error||'HTTP '+last.status :
-        monitor?.state?healthLabel(monitor.state):'Нет проверок'
+        monitor?.state?healthLabel(monitor.state):s.probe||e.probe?'Нет проверок':'Не задан сайт'
       const failed=s.error || (recent ? problem(last) : monitor && !['ok','pending'].includes(monitor.state))
       return <div className="exitLine" key={s.id}>
         <button className="plain line" onClick={()=>pick(s)}><Glyph i={icon(s.id,e)}/><b>{label(s.id)}</b></button>
         <div>{s.error?'—':<Path e={s}/>}
           {reserve?.id===s.id && <small>{reserve.switching?'Смена транспорта':reserve.reserve?'Резервный путь':'Основной путь'}</small>}</div>
-        <span className={failed?'vpnError':stamp?'checkOK':'quiet'}>{result}</span>
+        <span className={failed?'vpnError':stamp?'checkOK':'quiet'}>{result}{s.error&&<small>{e.type==='vpn'&&!s.attached?'Подключите VPN на сервере.':'Откройте сеть для подробностей.'}</small>}</span>
         <span className="quiet">{stamp?time(stamp):'—'}</span>
         <div className="line end">
-          <Button size="xs" variant="default" loading={last?.pending} disabled={!!s.error||!(s.probe||e.probe)} onClick={()=>checkExit(s)}>Проверить</Button>
+          {s.error||!(s.probe||e.probe)?
+            <Button size="xs" variant="default" onClick={()=>pick(s)}>Подробнее</Button>:
+            <Button size="xs" variant="default" loading={last?.pending} onClick={()=>checkExit(s)}>Проверить</Button>}
           {edit}
         </div>
       </div>
@@ -1114,7 +1220,7 @@ function ExitList({d,cfg,manual,reserve,checkExit,pick,editOutlet}) {
 function affectedExit(d,id) {
   const affected=Object.entries(d.config.groups).filter(([,keys])=>keys.some(k=>d.config.routing.chains[k]?.includes(id)))
   const devices=(d.clients||[]).filter(c=>d.history.events.some(e=>!e.end&&e.source===c.id&&e.exit===id))
-  return (affected.length?' Группы · '+affected.map(([k])=>d.config.routing.names[k]).join(', ')+'.':'')+
+  return (affected.length?' Подключения · '+affected.map(([k])=>d.config.routing.names[k]).join(', ')+'.':'')+
     (devices.length?' Соединения через этот выход · '+devices.map(c=>c.label).join(', ')+'.':'')
 }
 
@@ -1131,7 +1237,7 @@ function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy
     <Facts items={[
       ['Маршрут',<Path e={s}/>],['Интерфейс',s.devices?.join(', ')],['DNS',d.dns?.[id]?.join(', ')],
       ['Служба',e.service],['Шлюз',e.gatewayHost||e.peer],['Контрольный сайт',s.probe||e.probe],
-      ['Группы',groups.map(([k])=>label(k)).join(', ')],['Сейчас используют',active.map(c=>c.label).join(', ')],
+      ['Подключения',groups.map(([k])=>label(k)).join(', ')],['Сейчас используют',active.map(c=>c.label).join(', ')],
     ]}/>
     {h?.message&&<small>{h.message}</small>}
     {reserve?.id===id&&<div className="stack"><b>{reserve.reserve?'Резервный путь':'Основной путь'} · {reserve.path}</b>
@@ -1143,7 +1249,7 @@ function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy
       {(e.trayExecutable||e.gatewayClient)&&<Button leftSection={<Power size={14}/>} disabled={busy} color={connect?'blue':'red'} variant="light"
         onClick={()=>vpn(connect?'connect':'disconnect')}>{connect?'Подключить':'Отключить'}</Button>}
     </div>
-    {last&&!last.pending&&<div className="stack"><b>{last.error||'Итог · HTTP '+last.status}</b><ProbeSteps event={last} details/></div>}
+    {last&&!last.pending&&<div className="stack"><b>{probeMessage(last)}</b><span>{last.error||'Итог · HTTP '+last.status}</span><ProbeSteps event={last} details/></div>}
     <details><summary>Контрольный сайт{isVPN?' и восстановление':''}</summary>
       <TextInput mt="sm" label="Адрес для проверки" value={cfg.exits[id].probe||''}
         onChange={ev=>patch({exits:{...cfg.exits,[id]:{...cfg.exits[id],probe:ev.target.value}}})}/>
@@ -1158,16 +1264,15 @@ function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy
 }
 
 function ServerOptions({d,cfg,configure}) {
-  const ssh=d.sshReturn
   const items=[
     ...(d.pairEnabled && d.serverInfo ? [['server','Подключение клиентов',[d.serverInfo.name,d.pairAddress,d.serverInfo.external].filter(Boolean).join(' · ')]]:[]),
-    ['timeout','Тайм-аут выхода',cfg.timeoutSeconds+' с'],
-    ['ssh','Обратный маршрут SSH',!ssh?.available?'Нет связи':ssh.enabled?'TCP '+ssh.port+(ssh.active?' · Активен':' · Ожидание'):ssh.configured?'Выключен':'Не настроен'],
-    ['about','О сервере','MultiPassport '+(d.packageVersion||version)],
+    ['timeout','Время ожидания подключения',cfg.timeoutSeconds+' с'],
+    ['about',d.packageVersion?'О сервере и обновлениях':'О сервере','MultiPassport '+(d.packageVersion||version)],
   ]
   return <section className="box settingsList">
     {items.map(([id,name,value])=><button key={id} className="plain" onClick={()=>configure(id)}>
-      <b>{name}</b><span>{value}</span><ChevronRight size={16}/>
+      <div><b>{name}</b><small>{id==='server'?'Имя и адреса, которые получают устройства':id==='timeout'?'Сколько ждать ответа при подключении':d.packageVersion?'Версия, сведения о системе и проверка обновлений':'Версия и сведения о системе'}</small></div>
+      <span>{value}</span><ChevronRight size={16}/>
     </button>)}
   </section>
 }
@@ -1175,7 +1280,7 @@ function ServerOptions({d,cfg,configure}) {
 function TimeoutEditor({cfg,save}) {
   const [value,set]=useState(cfg.timeoutSeconds)
   return <div className="stack">
-    <NumberInput label="Тайм-аут выхода, с" description="На разрешение имени и установку TCP-соединения" min={1} max={30} allowDecimal={false} value={value} onChange={set}/>
-    <Button disabled={!Number.isInteger(value)||value<1||value>30||value===cfg.timeoutSeconds} onClick={()=>save(value)}>В черновик</Button>
+    <NumberInput label="Тайм-аут выхода, с" description="Сколько секунд ждать, пока сервер найдёт адрес сайта и установит TCP-соединение. От 1 до 30 секунд." min={1} max={30} allowDecimal={false} value={value} onChange={set}/>
+    <ReviewActions disabled={!Number.isInteger(value)||value<1||value>30||value===cfg.timeoutSeconds} onChoose={review=>save(value,review)}/>
   </div>
 }

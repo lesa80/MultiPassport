@@ -49,7 +49,7 @@ class State:
 
 
 def gateway_managed() -> bool:
-    # Only the optional source installation opts into the system route helper.
+    # Only an explicitly enabled gateway participates in tray actions.
     dropin = Path.home() / ".config/systemd/user/multipassport2.service.d/20-ngate.conf"
     return dropin.is_file() and (Path("/etc/systemd/system") / GATEWAY).is_file()
 

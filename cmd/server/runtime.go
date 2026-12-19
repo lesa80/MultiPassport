@@ -37,8 +37,8 @@ func validateSettings(r registration) error {
 			return errors.New("для режима прокси отключите параметры TUN")
 		}
 	case "full", "scoped":
-		if len(r.Checks) == 0 {
-			return errors.New("для этого режима разрешите TUN и укажите контрольные адреса")
+		if !r.tunAllowed() {
+			return errors.New("для этого режима разрешите TUN")
 		}
 		if s.Scope == "full" && r.Public == "" {
 			return errors.New("для полного режима разрешите публичный TCP")

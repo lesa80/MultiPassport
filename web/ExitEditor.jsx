@@ -1,6 +1,8 @@
+import {SetupDrawer} from './SetupDrawer.jsx'
 import React, {useEffect, useState} from 'react'
-import {Alert, Button, Drawer, Loader, SegmentedControl, TextInput} from '@mantine/core'
+import {Autocomplete, Alert, Button, Loader, SegmentedControl, TextInput} from '@mantine/core'
 import {ChevronRight, Plus, RefreshCw, Shield, Trash2} from 'lucide-react'
+import {ReviewActions,wantsReview} from './ReviewActions.jsx'
 import {dependencies,kindOf,outletDraft} from './outlets.mjs'
 
 function Choices({api,cfg,choose}) {
@@ -17,6 +19,7 @@ function Choices({api,cfg,choose}) {
   },[attempt])
   const loading=!list&&!error
   return <div className="stack">
+    <p>Выберите VPN, установленный на сервере. Если его нет в списке, запустите VPN на сервере и нажмите «Обновить».</p>
     <div className="line"><b>На сервере</b><span className="spacer"/>
       <Button size="xs" variant="subtle" disabled={loading} leftSection={<RefreshCw size={14}/>} onClick={()=>retry(attempt+1)}>Обновить</Button>
     </div>
@@ -28,7 +31,7 @@ function Choices({api,cfg,choose}) {
         const kind=cfg.exitEdits?.[id]?.kind || kindOf(e)
         return kind===item.kind && kind!=='manual' || item.device && item.device===e.device || item.address && item.address===e.address
       })
-      return <button key={item.kind+item.name} className="outletChoice" disabled={used} onClick={()=>choose(item)}>
+      return <button key={item.kind+item.name} className="outletChoice" disabled={used} onClick={()=>choose({...item,options:list.filter(v=>v.kind==='manual'&&v.address)})}>
         <Shield size={20}/><span><b>{item.name}</b><small>{used?'Уже добавлен':item.device?'Интерфейс · '+item.device:'Установлен · туннель не обнаружен'}</small></span>
         {!used&&<ChevronRight size={17}/>}
       </button>
@@ -42,7 +45,7 @@ function Editor({id,cfg,d,patch,initial,back,close}) {
   const kind=initial?.kind || cfg.exitEdits?.[id]?.kind || kindOf(old)
   const [value,set]=useState({
     name:old?cfg.routing.names[id]:initial.name||'',
-    device:old?.device||initial?.device||(kind==='amnezia'?'amn0':''),
+    device:old?.device||initial?.device||'',
     address:old?.address||initial?.address||'',
     peer:old?.peer||initial?.peer||'',
     probe:old?.probe||'https://example.org/'
@@ -67,13 +70,12 @@ function Editor({id,cfg,d,patch,initial,back,close}) {
         const ip=kind==='amnezia'?form.peer:kind==='sota'||kind==='manual'&&byAddress?form.address:null
         if(ip!==null && (ip.split('.').length!==4||ip.split('.').some(x=>!/^\d{1,3}$/.test(x)||Number(x)>255)))throw Error('Проверьте IPv4')
       }
-      patch(outletDraft(cfg,d.config,id,remove?null:{...form,kind}))
-      close()
+      patch(outletDraft(cfg,d.config,id,remove?null:{...form,kind}),wantsReview(ev),close)
     } catch(e) {warn(e instanceof TypeError?'Проверьте адрес сайта':e.message)}
   }
   return <form className="stack" onSubmit={submit}>
     {remove?<Alert color="red" title={'Удалить выход «'+value.name+'»?'}>
-      {affected.length>0&&<p>Удалятся также неиспользуемые цепочки · {affected.map(k=>cfg.routing.names[k]).join(', ')}</p>}
+      {affected.length>0&&<p>Удалятся также неиспользуемые маршруты · {affected.map(k=>cfg.routing.names[k]).join(', ')}</p>}
       VPN останется на сервере. Удаление вступит в силу после применения черновика.
     </Alert>:<>
       {field('name','Название',{maxLength:80,autoFocus:true})}
@@ -84,10 +86,14 @@ function Editor({id,cfg,d,patch,initial,back,close}) {
         <small>Для самостоятельного туннеля выберите стабильное имя или адрес. Номера tun0 и tun1 могут меняться.</small>
       </>}
       {(kind==='manual'&&!byAddress||kind==='amnezia')&&field('device','Интерфейс Linux',{placeholder:'wg0',maxLength:15,disabled:locked})}
-      {(kind==='sota'||kind==='manual'&&byAddress)&&field('address','IPv4 туннеля',{placeholder:'10.0.0.2',description:kind==='sota'?'Проверьте адрес SOTA в режиме Tunnel. Номер tun может меняться.':undefined})}
+      {kind==='manual'&&byAddress&&field('address','IPv4 туннеля',{placeholder:'10.0.0.2'})}
+      {kind==='sota'&&<Autocomplete label="IPv4 туннеля" required value={value.address}
+        data={[...new Set((initial?.options||[]).map(v=>v.address))]}
+        description={'Сверьте адрес в режиме Tunnel. '+(initial?.options||[]).map(v=>v.device+' · '+v.address).join(', ')}
+        onChange={address=>{set({...value,address});warn('')}}/>}
       {kind==='amnezia'&&field('peer','IPv4 сервера Amnezia',{disabled:locked,description:initial&&!initial.peer?'Подключите Amnezia один раз и обновите список или укажите адрес узла.':'Сверяется с последним шлюзом в журнале службы. При смене узла обновите адрес.'})}
       {field('probe','Адрес для проверки',{type:'url',placeholder:'https://example.org/',description:'Сайт, доступный через этот выход по HTTPS'})}
-      {!old&&<small>В «Цепочках» появится {kind==='manual'?'отдельная цепочка':'цепочка от физической сети до VPN'}. Чтобы направить через неё трафик, добавьте её в группу.</small>}
+      {!old&&<small>Подключение появится в списке для правил. Общая очередь останется прежней.</small>}
       {locked&&<small>Привязкой управляет системная служба.</small>}
     </>}
     {error&&<Alert color="red">{error}</Alert>}
@@ -95,16 +101,17 @@ function Editor({id,cfg,d,patch,initial,back,close}) {
       {old?.type==='vpn'&&!locked&&!remove&&<Button variant="subtle" color="red" disabled={!!blocked} leftSection={<Trash2 size={14}/>} onClick={()=>ask(true)}>Удалить</Button>}
       <span className="spacer"/>
       <Button variant="default" onClick={remove?()=>ask(false):old?close:back}>{old&&!remove?'Отмена':'Назад'}</Button>
-      <Button type="submit" color={remove?'red':undefined}>{remove?'Удалить из черновика':'В черновик'}</Button>
+      {remove&&<Button type="submit" color="red">Удалить из черновика</Button>}
     </div>
-    {old?.type==='vpn'&&!locked&&blocked&&<small>Для удаления сначала измените группы или зависимые выходы · {blocked}</small>}
+    {!remove&&<ReviewActions/>}
+    {old?.type==='vpn'&&!locked&&blocked&&<small>Для удаления сначала измените подключения или зависимые выходы · {blocked}</small>}
   </form>
 }
 
 export default function ExitEditor({id,close,...props}) {
   const [initial,choose]=useState(null)
-  return <Drawer opened onClose={close} position="right" size={450} title={id?'Изменить выход':'Добавить выход'}>
+  return <SetupDrawer opened reviewable onClose={close} step={id||initial?2:1} labels={['Выбор VPN','Параметры','Проверка']} title={id?'Изменить выход':'Добавить подключение'}>
     {id||initial ? <Editor {...props} id={id} initial={initial} back={()=>choose(null)} close={close}/>
       :<Choices {...props} choose={choose}/>}
-  </Drawer>
+  </SetupDrawer>
 }

@@ -50,6 +50,8 @@ def tray_ready() -> bool:
 
 def launch(name: str) -> None:
     executable, launcher = CLIENTS[name]
+    if name == "amnezia" and not Path(launcher).is_file():
+        launcher = executable
     for exe in Path("/proc").glob("[0-9]*/exe"):
         try:
             if exe.lstat().st_uid == os.getuid() and exe.samefile(executable):

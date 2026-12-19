@@ -94,7 +94,7 @@ export function isDomain(value) {
 
 function pairKey(rule) {
   return JSON.stringify([rule.device || '', rule.app || '', rule.appMatch || null, rule.port || 0, rule.protocol || '',
-    rule.localInterface || '', rule.via, rule.fallbackGroups || [], !!rule.disabled, displayMatch(rule.match).replace(/^\./, '').toLowerCase()])
+    rule.ruleGroup || '', rule.localInterface || '', rule.via, rule.fallbackGroups || [], !!rule.disabled, displayMatch(rule.match).replace(/^\./, '').toLowerCase()])
 }
 
 // Preserve both source positions and log labels, even for non-adjacent pairs.

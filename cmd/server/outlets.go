@@ -33,6 +33,7 @@ type exitCandidate struct {
 	Peer    string `json:"peer,omitempty"`
 }
 
+var amneziaDevice = regexp.MustCompile(`^amn[0-9]+$`)
 var tunnelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 
@@ -74,7 +75,7 @@ func candidates(units, links, addresses, nm, peer string) []exitCandidate {
 	presets := []exitCandidate{
 		{Kind: "ngate", Name: "NGate"},
 		{Kind: "amnezia", Name: "Amnezia", Peer: peer},
-		{Kind: "sota", Name: "SOTA", Address: "172.19.0.1"},
+		{Kind: "sota", Name: "SOTA"},
 	}
 	found := []bool{installed["ngatetun.service"], installed["AmneziaVPN.service"], installed["sota-connect.service"]}
 	var devices []struct {
@@ -109,12 +110,20 @@ func candidates(units, links, addresses, nm, peer string) []exitCandidate {
 		switch {
 		case slices.Contains(connections, name+":tun:connected:"+strings.ReplaceAll(exits.NGateConnection, "{device}", name)):
 			index = 0
-		case name == "amn0" && found[1]:
+		case (dev.LinkInfo.Kind == "amneziawg" || amneziaDevice.MatchString(name) && dev.LinkInfo.Kind == "tun") && found[1]:
 			index = 1
-		case addr[name] == presets[2].Address && found[2] && dev.LinkInfo.Kind == "tun":
+		case found[2] && dev.LinkInfo.Kind == "tun" && addr[name] != "" &&
+			slices.Contains(connections, name+":tun:connected:SOTA"):
 			index = 2
 		}
 		if index >= 0 {
+			if presets[index].Device != "" {
+				other = append(other, exitCandidate{Kind: "manual", Name: name, Device: name, Address: addr[name]})
+				continue
+			}
+			if index == 2 {
+				presets[index].Address = addr[name]
+			}
 			found[index] = true
 			presets[index].Device = name
 			continue

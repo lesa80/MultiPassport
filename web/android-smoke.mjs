@@ -53,9 +53,14 @@ try {
   // A new tunnel can replace the old one while this drawer remains open.
   const tun = page.locator('dt').filter({hasText: 'Интерфейс TUN'}).locator('xpath=following-sibling::dd[1]')
   assert.equal(await tun.innerText(), 'tun0')
+  const checkSites = page.getByRole('button', {name: 'Проверить с устройства'})
+  assert.ok(await checkSites.isEnabled())
+  state.clients[0].tun = true
+  state.clients[0].checks = []
   state.clients[0].runtime.interface = 'tun1'
   state.clients[0].updated = Date.now()
   await tun.filter({hasText: /^tun1$/}).waitFor({timeout: 12000})
+  assert.ok(await checkSites.isDisabled())
   await page.getByText('2 из 3', {exact: true}).waitFor()
   await page.getByText('1 ч 5 мин 0 с', {exact: true}).waitFor()
   await page.keyboard.press('Escape')

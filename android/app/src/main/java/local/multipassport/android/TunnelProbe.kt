@@ -5,23 +5,24 @@ import android.net.Network
 import android.os.CancellationSignal
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
+import java.io.DataInputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.*
 
 // Do not accept a cached synthetic address as evidence that the TUN is alive.
-internal suspend fun probe(vpn: Network, name: String) {
+internal suspend fun probe(vpn: Network, challenge: String) {
+    val (name, ticket) = challenge.split(' ')
+    require(ticket.length == 64)
     val ip =
         withTimeoutOrNull(5000) { retryTunnelDns { queryTunnelDns(vpn, name) } }
             ?: throw ProbeFailure(ProbeStage.DNS)
 
     try {
-        checkHttps(vpn, name, ip)
+        checkSession(vpn, ip, ticket)
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (error: Exception) {
-        throw ProbeFailure(ProbeStage.HTTPS, error)
+        throw ProbeFailure(ProbeStage.SESSION, error)
     }
 }
 
@@ -41,7 +42,7 @@ private suspend fun queryTunnelDns(vpn: Network, name: String): InetAddress? =
                     override fun onAnswer(answer: List<InetAddress>, rcode: Int) {
                         result.resume(
                             answer.firstOrNull {
-                                rcode == 0 && it.hostAddress?.startsWith("198.18.") == true
+                                rcode == 0 && it.hostAddress == "198.18.0.3"
                             }
                         )
                     }
@@ -51,17 +52,15 @@ private suspend fun queryTunnelDns(vpn: Network, name: String): InetAddress? =
             )
     }
 
-private suspend fun checkHttps(vpn: Network, name: String, ip: InetAddress) {
+private suspend fun checkSession(vpn: Network, ip: InetAddress, ticket: String) {
     vpn.socketFactory.createSocket().use { raw ->
-        bounded(16_000, { raw.close() }) {
-            raw.connect(InetSocketAddress(ip, 443), 6000)
-            raw.soTimeout = 10000
-            val tls = SSLSocketFactory.getDefault() as SSLSocketFactory
-            (tls.createSocket(raw, name, 443, true) as SSLSocket).use {
-                it.sslParameters =
-                    it.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-                it.startHandshake()
-            }
+        bounded(12_000, { raw.close() }) {
+            raw.connect(InetSocketAddress(ip, 443), 2000)
+            raw.soTimeout = 9500
+            raw.getOutputStream().write(ticket.take(32).toByteArray(Charsets.US_ASCII))
+            val reply = ByteArray(32)
+            DataInputStream(raw.getInputStream()).readFully(reply)
+            check(reply.toString(Charsets.US_ASCII) == ticket.takeLast(32))
         }
     }
 }

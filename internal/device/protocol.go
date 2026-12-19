@@ -29,7 +29,15 @@ type Target struct {
 	Address        string    `json:"address"`
 	Rule           string    `json:"rule"`
 }
+
+// Before explicit TUN permissions, a nonempty checks list granted access.
+// Legacy checks remain available for on-demand diagnostics only.
+func (s Session) TUNEnabled() bool {
+	return (s.TUN || len(s.Checks) > 0) && (s.Settings == nil || s.Settings.Scope != "proxy")
+}
+
 type Session struct {
+	TUN           bool            `json:"tun,omitempty"`
 	DNSFamily     bool            `json:"dnsFamily,omitempty"`
 	AndroidV3     bool            `json:"androidV3,omitempty"`
 	AppIdentities bool            `json:"appIdentities,omitempty"`
@@ -118,6 +126,13 @@ func (c Client) dial(ctx context.Context) (net.Conn, error) {
 	}
 	return conn, err
 }
+func (s Session) validProfile() bool {
+	// A queue-only profile explicitly sends [] and the revision of the rule set.
+	// Missing or null targets must never silently turn into a fallback route.
+	return s.Revision != "" && (len(s.Targets) > 0 ||
+		s.Targets != nil && s.PublicTCP && s.RulesRevision != "")
+}
+
 func (c Client) Session(ctx context.Context) (Session, error) {
 	var s Session
 	conn, err := c.dial(ctx)
@@ -143,7 +158,7 @@ func (c Client) Session(ctx context.Context) (Session, error) {
 		return s, errors.New(resp.Status)
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, 256<<10)).Decode(&s)
-	if err == nil && (s.Revision == "" || len(s.Targets) == 0) {
+	if err == nil && !s.validProfile() {
 		err = errors.New("пустой профиль")
 	}
 	if err == nil && ExternalEndpoint(c.Endpoint) && !s.External {

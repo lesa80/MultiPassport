@@ -404,3 +404,24 @@ func TestDeviceGroupSwitches(t *testing.T) {
 		}
 	}
 }
+
+func TestFreshProfileUsesOnlyExplicitPublicQueue(t *testing.T) {
+	cfg := exits.Config{Exits: map[string]exits.Exit{"direct": {Type: "physical"}}, Groups: map[string][]string{"default": {"direct"}}}
+	e := enrollment{Listen: "192.168.10.1:18784", Device: "Phone", managed: true, tun: true, allowPrivate: true}
+	if e.validate(cfg) == nil {
+		t.Fatal("no implicit grant")
+	}
+	e.PublicTCP = "default"
+	if err := e.validate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	g := gateway{profile: e}
+	s := g.session(cfg)
+	if !s.PublicTCP || s.Targets == nil || len(s.Targets) > 0 || s.RulesRevision == "" {
+		t.Fatal("incomplete session")
+	}
+	grant, ok := e.effective(cfg).selectGrant("example.org:443", "test")
+	if !ok || grant.Private || !grant.fallback || grant.Via != "default" {
+		t.Fatal("invalid fallback")
+	}
+}

@@ -1,0 +1,12 @@
+[Unit]
+Description=MultiPassport local network requests for UID %i
+
+[Socket]
+ExecStartPre=/usr/bin/flock --shared /run/xtables.lock /usr/bin/true
+ListenStream=/run/multipassport-network-%i.sock
+SocketUser=%i
+SocketMode=0600
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

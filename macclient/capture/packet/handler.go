@@ -18,6 +18,7 @@ import (
 )
 
 type Handler struct {
+	probe probeState
 	Flows device.GroupFlows
 	Peer  netip.Addr
 	UDP   string
@@ -42,7 +43,15 @@ func (h *Handler) Answer(data []byte) ([]byte, error) {
 	question := q.Questions[0]
 	out := dnsmessage.Message{Header: dnsmessage.Header{ID: q.ID, Response: true, RecursionDesired: q.RecursionDesired, RecursionAvailable: true}, Questions: q.Questions}
 	name := strings.ToLower(strings.TrimSuffix(question.Name.String(), "."))
-	if !h.Names.Allowed(name) || question.Class != dnsmessage.ClassINET {
+	if reserved(name) && question.Class == dnsmessage.ClassINET {
+		if question.Type == dnsmessage.TypeA {
+			if !h.probe.resolve(name) {
+				out.RCode = dnsmessage.RCodeNameError
+			} else {
+				out.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: question.Name, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}, Body: &dnsmessage.AResource{A: netip.MustParseAddr(ProbeAddress).As4()}}}
+			}
+		}
+	} else if !h.Names.Allowed(name) || question.Class != dnsmessage.ClassINET {
 		out.RCode = dnsmessage.RCodeRefused
 	} else if question.Type == dnsmessage.TypeA && h.Client.DNSCache != nil && h.Client.DNSCache.NoA(name, h.Names.Policy(), h.Dir) {
 		// NOERROR with an empty answer (NODATA). Keep any existing synthetic
@@ -182,6 +191,10 @@ func (h *Handler) accept(c net.Conn) {
 		}
 		binary.Write(c, binary.BigEndian, uint16(len(reply)))
 		c.Write(reply)
+		return
+	}
+	if c.LocalAddr().String() == ProbeEndpoint {
+		h.serveProbe(c)
 		return
 	}
 	target, ok := h.Names.Destination(c.LocalAddr().String())

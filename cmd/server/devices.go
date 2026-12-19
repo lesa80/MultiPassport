@@ -35,6 +35,7 @@ type grant struct {
 	App     string `json:"app,omitempty"`
 }
 type enrollment struct {
+	tun                                                                   bool
 	rulesOnly                                                             []string
 	localGroups                                                           bool
 	settings                                                              *device.ClientSettings
@@ -76,15 +77,18 @@ func (e enrollment) validate(cfg exits.Config) error {
 		return errors.New("слишком много проверок")
 	}
 	policy := e.effective(cfg)
-	if len(policy.Grants) == 0 && !e.pending || len(policy.Grants) > 100 {
-		return fmt.Errorf("%s — требуется от 1 до 100 активных условий", e.Device)
+	if len(policy.Grants) == 0 && !e.pending && !(e.managed && e.PublicTCP != "") {
+		return fmt.Errorf("%s — добавьте активное правило или разрешите публичный TCP вне правил", e.Device)
+	}
+	if len(policy.Grants) > 100 {
+		return fmt.Errorf("%s — разрешено до 100 активных условий", e.Device)
 	}
 	for i, addr := range e.Checks {
 		a, err := device.Address(addr)
 		if err != nil || a != addr || !strings.HasSuffix(a, ":443") {
 			return errors.New("нужно контрольное имя:443")
 		}
-		if _, ok := policy.selectGrant(addr, "mpcapture"); !ok || i == 0 && !policy.protected(addr) {
+		if _, ok := policy.selectGrant(addr, "mpcapture"); !e.managed && (!ok || i == 0 && !policy.protected(addr)) {
 			return fmt.Errorf("не разрешена проверка %s", addr)
 		}
 	}
@@ -193,7 +197,7 @@ func (e enrollment) revision(c exits.Config) string {
 
 func (g *gateway) session(c exits.Config) device.Session {
 	e := g.profile
-	s := device.Session{AppIdentities: true, Settings: e.settings, External: e.external, ExternalPanel: e.externalPanel, Checks: e.Checks, PublicTCP: e.PublicTCP != "", Device: e.Device, Revision: e.revision(c)}
+	s := device.Session{Targets: []device.Target{}, TUN: e.tun, AppIdentities: true, Settings: e.settings, External: e.external, ExternalPanel: e.externalPanel, Checks: e.Checks, PublicTCP: e.PublicTCP != "", Device: e.Device, Revision: e.revision(c)}
 	s.AndroidV3 = true
 	s.DNSFamily = true
 	policy := e.effective(c)
@@ -258,7 +262,7 @@ func (g *gateway) session(c exits.Config) device.Session {
 		s.DefaultQueue = e.recommended(s.DefaultQueue)
 	}
 	if len(e.Grants) == 0 {
-		data, _ := json.Marshal([]any{grants, e.Checks, policy.PublicTCP, policy.publicFallbacks, s.Groups, s.Targets, s.AllowPrivate, s.DefaultQueue, s.QueueGroups})
+		data, _ := json.Marshal([]any{grants, e.tun, e.Checks, policy.PublicTCP, policy.publicFallbacks, s.Groups, s.Targets, s.AllowPrivate, s.DefaultQueue, s.QueueGroups})
 		s.RulesRevision = fmt.Sprintf("%x", sha256.Sum256(data))
 	}
 	return s

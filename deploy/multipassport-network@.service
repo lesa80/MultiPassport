@@ -1,0 +1,31 @@
+[Unit]
+Description=MultiPassport network policy for UID %i
+Requires=multipassport-network@%i.socket
+After=multipassport-network@%i.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -IB /usr/lib/multipassport/network.py %i
+RuntimeDirectory=multipassport-network-%i
+RuntimeDirectoryMode=0700
+StateDirectory=multipassport-network-%i
+StateDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+UMask=0077
+Environment=LC_ALL=C
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/xtables.lock
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET
+RestrictSUIDSGID=yes
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

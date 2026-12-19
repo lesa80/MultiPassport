@@ -50,3 +50,11 @@ class LoginTests(unittest.TestCase):
         self.launch.assert_called_once_with("amnezia")
         self.assertEqual([c.args[1]["apply"] for c in self.request.call_args_list],
                          [False, False, True])
+
+
+class LauncherTests(unittest.TestCase):
+    def test_vendor_binary_without_local_symlink(self):
+        with patch.object(vpn.Path, "glob", return_value=[]), patch.object(vpn.Path, "is_file", return_value=False), \
+                patch.object(vpn.subprocess, "run") as run:
+            vpn.launch("amnezia")
+            self.assertEqual(run.call_args.args[0][-1], "/opt/AmneziaVPN/bin/AmneziaVPN")

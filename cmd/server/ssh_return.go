@@ -40,6 +40,13 @@ func (c *console) changeSSHReturn(ctx context.Context, ch changes) (sshReturnSta
 	}
 	switch q.Action {
 	case "enable":
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, r := range c.cfg.SystemRoutes {
+			if r.Kind == "return" && r.Protocol == "tcp" && r.Port == q.Port {
+				return sshReturnState{}, errors.New("порт уже занят системным маршрутом")
+			}
+		}
 		if q.Port < 1 || q.Port > 65535 {
 			return sshReturnState{}, errors.New("укажите локальный порт SSH от 1 до 65535")
 		}

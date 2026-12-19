@@ -155,7 +155,7 @@ chmod +x "$dir/bin/"{gh,git}
 )
 for TEST_ARCH in arm64 amd64; do
     export TEST_ARCH
-    bash "$fixture/install.sh" --check
+    bash "$fixture/install.sh" --check --network --updates
 done
 expect_failure bash "$fixture/install.sh" --check --desktop --headless
 expect_failure bash "$fixture/install.sh" --unknown

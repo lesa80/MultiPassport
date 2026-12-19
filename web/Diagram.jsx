@@ -180,6 +180,8 @@ export default function Diagram({d, selectExit, pick, label, size, time, appOf, 
         </div>
       </div> : <div className="diagramEmpty"><Waypoints size={32}/>{
         !search&&!outlet&&status==='current'?<>Сейчас нет соединений
+          {!snapshot&&!data.clients?.length&&data.pairEnabled?<a className="link" href="#clients">Подключить первое устройство</a>:
+            <small>{snapshot?'Схема на паузе. Возобновите обновление для просмотра новых соединений.':'Откройте сайт с подключённого устройства, чтобы увидеть путь запроса.'}</small>}
           <button className="link" onClick={()=>setStatus('done')}>Показать завершённые</button></>:
         <>Нет соединений по выбранным фильтрам
           <button className="link" onClick={reset}>Сбросить фильтры</button></>}</div>}
@@ -187,6 +189,7 @@ export default function Diagram({d, selectExit, pick, label, size, time, appOf, 
     <div className="diagramLegend">
       {Object.entries(statusText).map(([key,text])=><button key={key} className="plain" aria-pressed={status===key}
         onClick={()=>setStatus(status===key?'current':key)}><i className={'diagramDot '+key}/>{text} · {counts[key]}</button>)}
+      {(outlet||search)&&<button className="link" onClick={reset}>Сбросить отбор</button>}
       <small>{snapshot?'Пауза · '+stamp:status==='current'||status==='active'||status==='pending'?'Обновление каждые 5 с':'До 300 завершённых соединений'}</small>
     </div>
     <Drawer position="right" title={group?.host} opened={!!group} onClose={()=>open(null)}>

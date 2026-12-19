@@ -256,7 +256,7 @@ private struct PlanView: View {
         VStack(alignment:.leading,spacing:14) {
             Text("Проверка TUN").font(.title2.bold())
             if tun.planning {
-                ProgressView("Проверяем сеть, профиль и контрольные адреса…")
+                ProgressView("Проверяем сеть и привязку к серверу…")
             } else if let p = tun.report {
                 Label("\(p.external ? "Удалённо" : "Локально") · \(p.server) через \(p.interface)", systemImage:"checkmark.circle.fill").foregroundStyle(.green)
                 Text(tun.full ? "Публичный трафик и DNS по настройкам устройства." : "Домены профиля · DNS-суффиксов \(p.suffixes.count)")
@@ -735,12 +735,12 @@ private struct ConnectionView: View {
                         }
                     }
             } else {
-                label.help(tun.order.supportsQueue ? group.name + " · Сервер разрешил группу только для правил" : group.name)
+                label.help(tun.order.supportsQueue ? group.name + " · Сервер разрешил подключение только для правил" : group.name)
             }
             Toggle(group.name,isOn:Binding(get:{ !tun.excluded.contains(id) },
                                           set:{ tun.setGroup(id,enabled:$0) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                .help("Переключение закроет связанные соединения. Выключение основной группы правила направит запросы и DNS напрямую с Mac.")
+                .help("Переключение закроет связанные соединения. Выключение основного подключения правила направит запросы и DNS напрямую с Mac.")
         }
         .background(layout.dropTarget == id ? Color.accentColor.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:6))
         .dropDestination(for:String.self) { items, point in
@@ -764,7 +764,7 @@ private struct ConnectionView: View {
                     }
                 }
                 if rows.isEmpty {
-                    Text("Перетащите группу сюда").font(.caption).foregroundStyle(.secondary)
+                    Text("Перетащите подключение сюда").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(.vertical,4).contentShape(Rectangle())
@@ -776,7 +776,7 @@ private struct ConnectionView: View {
             }
             ForEach(rows) { group in groupRow(group,inQueue:inQueue) }
             if inQueue && rows.allSatisfy({ tun.excluded.contains($0.id) }) {
-                Text("Нет активных групп. Запросы по общей очереди будут отклонены.")
+                Text("Нет активных подключений. Запросы по общей очереди будут отклонены.")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
             }
         }
@@ -785,7 +785,7 @@ private struct ConnectionView: View {
     private var groupPanel: some View {
         VStack(alignment:.leading,spacing:5) {
             if !tun.order.supportsQueue {
-                Text("Группы сервера").font(.headline)
+                Text("Подключения сервера").font(.headline)
                 ForEach(tun.groups) { group in groupRow(group,inQueue:false) }
             } else {
                 groupSection(queued,inQueue:true)
@@ -795,10 +795,10 @@ private struct ConnectionView: View {
             if !tun.switchProblem.isEmpty {
                 Text(tun.switchProblem).font(.caption).foregroundStyle(.red)
             } else if !tun.excluded.isEmpty {
-                Text("Если основная группа выключена, соединение и DNS идут напрямую с Mac.")
+                Text("Если основное подключение выключено, соединение и DNS идут напрямую с Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if !tun.order.allowed.isEmpty {
-                Text("Перетащите группы для смены приоритета.")
+                Text("Перетащите подключения для смены приоритета.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

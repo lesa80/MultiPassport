@@ -56,7 +56,7 @@ check: test-web test-python test-server
 ARCH ?= $(shell go env GOARCH)
 .PHONY: deb
 deb: web
-	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -buildvcs=false -trimpath -o build/$(ARCH)/ ./cmd/server ./cmd/mpctl ./cmd/mpclient
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -buildvcs=false -trimpath -o build/$(ARCH)/ ./cmd/server ./cmd/mpctl ./cmd/mpclient ./cmd/gateway ./cmd/peerroute
 	$(PYTHON) -B tools/notices.py Linux --verify build/$(ARCH)/server
 	bash deploy/build-deb.sh $(ARCH)
 

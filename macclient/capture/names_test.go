@@ -134,7 +134,7 @@ func TestLiveRules(t *testing.T) {
 	refreshRules(&h, &s, next)
 	next.RulesRevision = "3"
 	refreshRules(&h, &s, next)
-	if len(updates) != 1 || len(updates[0]) != 2 || updates[0][1] != "new.example.org" {
+	if len(updates) != 1 || len(updates[0]) != 3 || updates[0][1] != "new.example.org" || updates[0][2] != packet.ProbeSuffix {
 		t.Fatal(updates)
 	}
 	if got, ok := h.Names.Assign("chatgpt.com"); !ok || got != ip {

@@ -65,7 +65,7 @@ def ready() -> bool:
     return (CONFIG / "listener.env").is_file() and (CONFIG / "exits.json").is_file()
 
 
-def create(name: str, address: str, port: int, external: str, autostart: bool) -> str:
+def create(name: str, address: str, port: int, external: str, autostart: bool, legacy: bool = False) -> str:
     ensure_new()
     if not name.strip() or len(name.strip()) > 48:
         raise SetupError("Введите название сервера длиной до 48 символов.")
@@ -86,7 +86,15 @@ def create(name: str, address: str, port: int, external: str, autostart: bool) -
             "show", "-p", "ActiveState", "--value", UNIT) not in ("inactive", "failed"):
         raise SetupError("Служба уже настроена. Проверьте systemctl --user status multipassport2.")
     profile = json.loads((LIB / "server.example.json").read_text())
-    profile["rules"] = [{"match": "example.org", "port": 443, "via": "default"}]
+    profile["groups"] = {"default": ["path-1"]}
+    profile["routing"] = {
+        "connections": True, "chains": {"path-1": ["direct"]},
+        "names": {"default": "Физическая сеть", "path-1": "Авто", "direct": "Авто",
+                  "wifi:direct": "Wi-Fi", "lan:direct": "LAN"},
+    }
+    profile["rules"] = []
+    if legacy:
+        profile["rules"].append({"match": "example.org", "port": 443, "via": "default"})
     files = {
         "exits.json": json.dumps(profile, indent=2),
         "server-info.json": json.dumps({"name": name.strip(), "external": external.strip()}),
@@ -123,7 +131,7 @@ def dns_warning() -> str:
         ips = {ipaddress.IPv4Address(row.split()[0]) for row in result.stdout.splitlines() if row.strip()}
         if ips and all(ip in ipaddress.ip_network("198.18.0.0/15") for ip in ips):
             return ("DNS возвращает служебные адреса 198.18.0.0/15 для example.org. "
-                    "Проверьте DNS и режим Fake IP на хосте. Клиенты не смогут пройти проверку.")
+                    "Проверьте DNS и режим Fake IP на хосте. Проверьте доступ к сайтам через панель.")
         if ips:
             return ""
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -131,7 +139,7 @@ def dns_warning() -> str:
     return "Системный DNS не подтвердил IPv4 для example.org. Проверьте подключение и DNS."
 
 
-def invite(label: str) -> str:
+def invite(label: str, legacy: bool = False) -> str:
     """Use the same authenticated local console as the desktop, with client-only rights."""
     directory = Path(os.environ["XDG_RUNTIME_DIR"]) / "multipassport2"
     key = (directory / "web.key").read_text().strip()
@@ -141,7 +149,7 @@ def invite(label: str) -> str:
         conn.sock.settimeout(10)
         conn.sock.connect(str(directory / "web.sock"))
         data = {"action": "create", "label": label, "role": "client", "public": True,
-                "checks": ["example.org:443"], "localGroups": True}
+                "tun": True, "checks": ["example.org:443"] if legacy else [], "localGroups": True}
         conn.request("POST", "/api/clients", json.dumps(data), {
             "Origin": "http://127.0.0.1:18782", "Content-Type": "application/json",
             "Authorization": "Bearer " + key})
@@ -166,24 +174,30 @@ def terminal() -> None:
     print("2 / 3   Доступ · новые устройства только из локальной сети")
     external = input("Внешний IPv4:порт для будущих подключений [пропустить] ").strip()
     auto = input("Запускать при входе в систему? [Да/нет] ").strip().lower() in ("", "да", "д", "y", "yes")
+    legacy = input("Есть клиенты macOS до сборки 36 или Android до 16? [да/Нет] ").strip().lower() in ("да", "д", "y", "yes")
     print(f"3 / 3   {name} · {addr}:{port} · автозапуск {'включён' if auto else 'выключен'}")
-    print("Будет создано одно правило для проверки example.org:443.")
+    print("Совместимость со старыми клиентами · правило example.org:443" if legacy else
+          "Без правил. Для остальных запросов доступна физическая сеть.")
     if input("Применить и запустить? [да/Нет] ").strip().lower() not in ("да", "д", "y", "yes"):
         print("Отменено.")
         return
-    print("Сервер запущен ·", create(name, addr, port, external, auto))
+    print("Сервер запущен ·", create(name, addr, port, external, auto, legacy))
     warning = dns_warning()
     if warning:
         print(warning)
-    print("Приглашение для первого устройства · multipassport invite ИМЯ")
+    print("Приглашение для первого устройства · multipassport invite ИМЯ" + (" --legacy-check" if legacy else ""))
     print("Панель в графическом сеансе · multipassport desktop")
+    print("Системные маршруты · multipassport enable-network. Обновления · multipassport enable-updates")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Сервер MultiPassport")
     parser.add_argument("command", nargs="?", default="setup", choices=["setup", "desktop", "invite", "status"])
     parser.add_argument("label", nargs="?")
+    parser.add_argument("--legacy-check", action="store_true", help="Добавить проверку example.org:443 для старого клиента")
     args = parser.parse_args()
+    if args.legacy_check and args.command != "invite":
+        parser.error("--legacy-check используется с invite")
     if not os.getuid():
         raise SetupError("Запускайте от обычного пользователя без sudo.")
     os.umask(0o077)
@@ -199,7 +213,7 @@ def main() -> None:
     elif args.command == "invite":
         if not args.label or not ready():
             raise SetupError("После настройки выполните multipassport invite ИМЯ.")
-        print(invite(args.label))
+        print(invite(args.label, args.legacy_check))
     else:
         terminal()
 

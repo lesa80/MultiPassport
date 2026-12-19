@@ -1,6 +1,7 @@
 #!/bin/bash
 # Package already built Linux binaries without root or maintainer scripts.
 set -euo pipefail
+umask 022
 cd "$(dirname "$0")/.."
 arch=$1
 case "$arch" in amd64|arm64) ;; *) exit 2 ;; esac
@@ -28,12 +29,20 @@ Description: MultiPassport routing server and local setup wizard
  User service, local management console and optional desktop indicator.
  Run multipassport setup as the intended service account.
 CONTROL
-install -m755 "build/$arch/"{server,mpctl,mpclient} "$lib/"
-install -m644 tray/{indicator.py,controller.py,*.svg} "$lib/tray/"
+install -m755 "build/$arch/"{server,mpctl,mpclient,gateway,peerroute} "$lib/"
+install -m644 tray/{indicator.py,controller.py,vpn_start.py,*.svg} "$lib/tray/"
 install -m644 tray/multipassport-server.svg "$dir/usr/share/icons/hicolor/scalable/apps/"
-install -m644 deploy/{first_run.py,setup_gtk.py,server.example.json} "$lib/"
+install -m644 deploy/{first_run.py,setup_gtk.py,server.example.json,routes.py,ssh_return.py,network.py} "$lib/"
+# Inert templates. Only an explicit routes --apply binds them to a local user.
+install -d "$lib/units"
+install -m644 deploy/multipassport-{gateway.service,peer.socket,peer@.service,ssh-return.service,ssh-return.socket} \
+    deploy/multipassport2.service.d/20-ngate.conf "$lib/units/"
+for name in vpn-start prepare-gateway; do
+    sed 's|%h/.local/share/multipassport/|/usr/lib/multipassport/|g' \
+        "deploy/multipassport-$name.service" > "$units/multipassport-$name.service"
+done
 install -d "$dir/usr/lib/systemd/system"
-install -m644 deploy/multipassport-update@.{socket,service} "$dir/usr/lib/systemd/system/"
+install -m644 deploy/multipassport-{update,network}@.{socket,service} "$dir/usr/lib/systemd/system/"
 install -m644 deploy/{release_update.py,release-public.sha256} "$lib/"
 printf '%s\n' "$version" > "$lib/package-version"
 install -m755 deploy/multipassport "$dir/usr/bin/"
@@ -55,4 +64,6 @@ sed -e 's|^Exec=.*|Exec=/usr/bin/multipassport desktop|' \
 install -m644 LICENSE BRANDING.md build/bin/NOTICES.txt docs/setup.ru.md "$doc/"
 ln -s NOTICES.txt "$doc/copyright"
 echo "Installed-Size: $(du -sk "$dir/usr" | cut -f1)" >> "$dir/DEBIAN/control"
+# mktemp creates a 0700 directory. Do not propagate that mode to the archive root.
+chmod 0755 "$dir"
 dpkg-deb --root-owner-group -Zgzip -z6 --build "$dir" "build/deb/multipassport-server_$version""_$arch.deb"

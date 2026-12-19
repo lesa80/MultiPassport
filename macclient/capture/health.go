@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -75,32 +74,22 @@ func lan(server string) (string, error) {
 	}
 	return found, nil
 }
-func verifyHTTPS(ctx context.Context, conn net.Conn, target string) error {
-	defer conn.Close()
-	host, _, _ := net.SplitHostPort(target)
-	if t, ok := ctx.Deadline(); ok {
-		conn.SetDeadline(t)
+func dnsSuffixes(names *packet.Names) []string {
+	suffixes := names.Suffixes()
+	if !slices.Contains(suffixes, packet.ProbeSuffix) {
+		suffixes = append(suffixes, packet.ProbeSuffix)
 	}
-	secure := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
-	return secure.HandshakeContext(ctx)
+	return suffixes
 }
-func probe(ctx context.Context, c device.Client, s device.Session, dir, t string) (device.Decision, error) {
-	conn, d, err := c.OpenSelected(ctx, s, dir, t, "mpcapture", "tcp4")
-	if err == nil {
-		err = verifyHTTPS(ctx, conn, t)
-	}
-	return d, err
-}
+
 func preflight(c device.Client, s device.Session, full bool, dir string) (device.Session, plan, error) {
 	var p plan
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
 	var err error
 	if full && !s.PublicTCP {
 		return s, p, errors.New("профиль не разрешает общий TCP")
 	}
-	if len(s.Checks) == 0 || len(s.Checks) > 8 {
-		return s, p, errors.New("в профиле нет корректного списка контрольных адресов")
+	if !s.TUNEnabled() {
+		return s, p, errors.New("на сервере отключён TUN")
 	}
 	p.Interface, err = lan(c.Endpoint)
 	if err != nil {
@@ -108,7 +97,7 @@ func preflight(c device.Client, s device.Session, full bool, dir string) (device
 	}
 	p.External = device.ExternalEndpoint(c.Endpoint)
 	p.Server, _, _ = net.SplitHostPort(c.Endpoint)
-	p.Suffixes = packet.NewNames(s, full).Suffixes()
+	p.Suffixes = dnsSuffixes(packet.NewNames(s, full))
 	p.Revision = s.Revision
 
 	if s.Settings != nil {
@@ -118,59 +107,44 @@ func preflight(c device.Client, s device.Session, full bool, dir string) (device
 			p.UDP = "rules"
 		}
 	}
-	type result struct {
-		desc string
-		err  error
-	}
-	scoped, check, err := s.HealthCheck(dir)
+	disabled, err := s.Disabled(dir)
 	if err != nil {
 		return s, p, err
 	}
-	p.GroupRouting = scoped
-	p.LocalRules = s.HasLocalRules()
-	ch := make(chan result, len(s.Checks))
-	for _, addr := range s.Checks {
-		go func() {
-			if !check(addr) {
-				ch <- result{desc: addr + " → пропущено по настройкам групп"}
-				return
-			}
-			d, err := probe(ctx, c, s, dir, addr)
-			ch <- result{fmt.Sprintf("%s → %s (%s)", addr, d.Exit, d.Interface), err}
-		}()
-	}
-	for range s.Checks {
-		r := <-ch
-		if r.err != nil {
-			return s, p, fmt.Errorf("%s · %w", r.desc, r.err)
-		}
-		p.Checks = append(p.Checks, r.desc)
-	}
-	sort.Strings(p.Checks)
+	p.GroupRouting = len(disabled) > 0
+	p.Checks = []string{"Защищённый сеанс с сервером установлен"}
 	return s, p, nil
 }
 
-// A heartbeat must prove the actual DNS → utun → Go → server → TLS path.
-// Check the system mapping on every heartbeat. Otherwise a successful TCP
-// probe to the synthetic address could erase a persistent DNS failure.
-func throughTUN(h *packet.Handler, ctx context.Context, target string) error {
-	name, port, _ := net.SplitHostPort(target)
-	ip, ok := h.Names.Assign(name)
-	if !ok {
-		return errors.New("нет контрольного имени в карте")
-	}
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", name+".")
+// Probe a unique DNS record through the system resolver and send the
+// challenge over the actual utun. Only an authenticated handler can answer.
+func throughTUN(h *packet.Handler, ctx context.Context) error {
+	ticket := h.BeginProbe()
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", packet.ProbeName(ticket)+".")
 	if err != nil {
 		return err
 	}
-	if len(ips) != 1 || ips[0].Unmap() != ip {
-		return fmt.Errorf("DNS macOS для %s не перешёл на TUN", name)
+	if len(ips) != 1 || ips[0].Unmap().String() != packet.ProbeAddress {
+		return errors.New("DNS macOS не перешёл на TUN")
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", net.JoinHostPort(ip.String(), port))
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", packet.ProbeEndpoint)
 	if err != nil {
 		return err
 	}
-	return verifyHTTPS(ctx, conn, target)
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	conn.SetDeadline(deadline)
+	if _, err = io.WriteString(conn, ticket[:32]); err != nil {
+		return err
+	}
+	var reply [32]byte
+	if _, err = io.ReadFull(conn, reply[:]); err != nil {
+		return err
+	}
+	if string(reply[:]) != ticket[32:] {
+		return errors.New("не подтверждён сеанс через TUN")
+	}
+	return nil
 }
 
 type monitor struct{ bad int }
@@ -187,12 +161,12 @@ func refreshRules(h *packet.Handler, s *device.Session, next device.Session) {
 	if next.RulesRevision == s.RulesRevision {
 		return
 	}
-	before := h.Names.Suffixes()
+	before := dnsSuffixes(h.Names)
 	if h.Names.Full && s.HasLocalRules() != next.HasLocalRules() {
 		h.Emit(map[string]any{"localRules": next.HasLocalRules()})
 	}
 	h.Names.Replace(next)
-	if suffixes := h.Names.Suffixes(); !slices.Equal(before, suffixes) {
+	if suffixes := dnsSuffixes(h.Names); !slices.Equal(before, suffixes) {
 		h.Emit(map[string]any{"dnsSuffixes": suffixes})
 	}
 	*s = next
@@ -202,8 +176,7 @@ func watch(h *packet.Handler, s device.Session, p plan, closed <-chan struct{}) 
 	var health monitor
 	nextDiscovery := time.Now().Add(30 * time.Second)
 	for {
-		// Allow the server time to finish a six-second primary attempt
-		// and establish TLS on the fallback before counting a failure.
+		// Bound the entire session refresh and internal tunnel check.
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		iface, err := lan(h.Client.Endpoint)
 		if err == nil && iface != p.Interface {
@@ -212,9 +185,9 @@ func watch(h *packet.Handler, s device.Session, p plan, closed <-chan struct{}) 
 		if err == nil {
 			session, e := h.Client.Session(ctx)
 			err = e
-			if err == nil && len(session.Checks) == 0 {
+			if err == nil && !session.TUNEnabled() {
 				cancel()
-				return errors.New("на сервере отключены проверки TUN")
+				return errors.New("на сервере отключён TUN")
 			}
 			if err == nil && h.Names.Full && !session.PublicTCP {
 				cancel()
@@ -229,17 +202,7 @@ func watch(h *packet.Handler, s device.Session, p plan, closed <-chan struct{}) 
 			}
 		}
 		if err == nil {
-			_, check, e := s.HealthCheck(h.Dir)
-			err = e
-			if err == nil {
-				// A local destination is not a proxy health signal.
-				for _, addr := range s.Checks {
-					if check(addr) && h.Names.Matches(strings.Split(addr, ":")[0]) {
-						err = throughTUN(h, ctx, addr)
-						break
-					}
-				}
-			}
+			err = throughTUN(h, ctx)
 		}
 		cancel()
 		if health.update(err) {

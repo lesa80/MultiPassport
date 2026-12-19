@@ -171,3 +171,41 @@ func TestClientTotals(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestNewPublicDeviceHasWorkingQueueWithoutExampleRule(t *testing.T) {
+	c := registeredConsole(t)
+	c.cfg.Rules = nil
+	enabled := true
+	result, err := c.manageClient(clientChange{Action: "create", Label: "Phone", TUN: &enabled, Public: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := c.clients.records["Phone"]
+	if r.Settings == nil || r.Settings.Scope != "full" || r.Private || r.External || len(r.Checks) != 0 {
+		t.Fatal("unexpected first-client permissions")
+	}
+	token := strings.Split(result.(map[string]any)["code"].(string), ".")[3]
+	key := filepath.Join(t.TempDir(), "identity")
+	if err = device.Generate(key, false); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.LoadX509KeyPair(key, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/v1/pair", strings.NewReader(token))
+	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}}
+	w := httptest.NewRecorder()
+	c.pairClient(w, req, c.clients.primary, "192.168.1.22")
+	if w.Code != 204 {
+		t.Fatalf("pair status %d", w.Code)
+	}
+	_, profiles, err := loadClients(c.path, c.cfg, nil, nil, c.clients.primary, false)
+	if err != nil || len(profiles) != 1 || profiles[0].pending || profiles[0].PublicTCP != "default" {
+		t.Fatalf("reloading paired device: %v", err)
+	}
+}

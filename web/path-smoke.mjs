@@ -47,7 +47,7 @@ try {
   const icons = page.locator('tbody tr td [role=img]')
   const hints = () => icons.evaluateAll(xs => xs.map(x=>x.getAttribute('aria-label')))
   await page.goto('http://localhost/#overview')
-  await page.getByRole('heading',{name:'Выходы',level:1}).waitFor()
+  await page.getByRole('heading',{name:'Подключения',level:1}).waitFor()
   await page.goto('http://localhost/#log')
   await page.getByLabel('Статус',{exact:true}).selectOption('all')
   await icons.first().waitFor()

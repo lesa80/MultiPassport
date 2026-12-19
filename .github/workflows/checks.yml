@@ -53,6 +53,7 @@ jobs:
       - name: Build and inspect local installer
         run: |
           make deb
+          bash deploy/test_deb_routes.sh build/deb/*.deb
           dpkg-deb --info build/deb/*.deb
           dpkg-deb --extract build/deb/*.deb build/inspect
           cmp build/bin/NOTICES.txt build/inspect/usr/share/doc/multipassport-server/NOTICES.txt
@@ -65,7 +66,7 @@ jobs:
         working-directory: web
         run: |
           npx --no-install playwright install --with-deps chromium
-          for name in android diagnostic diagram invitation navigation path queue ssh-return; do
+          for name in android diagnostic diagram invitation navigation network path queue ssh-return; do
             node "$name-smoke.mjs"
           done
   macos:

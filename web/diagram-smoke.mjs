@@ -43,7 +43,7 @@ try {
   }
   await page.goto(start)
   await page.locator('aside a[href="#connections"]').click()
-  await page.getByRole('heading', {name:'Выходы', level:1}).waitFor()
+  await page.getByRole('heading', {name:'Подключения', level:1}).waitFor()
   await page.goBack()
   await page.locator('article.diagramPage').waitFor()
   const button = name => page.getByRole('button',{name,exact:true})

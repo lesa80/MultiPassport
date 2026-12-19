@@ -330,7 +330,7 @@ class MainActivity : ComponentActivity() {
                                 Text(
                                     when (page) {
                                         Page.HOME -> "MultiPassport"
-                                        Page.GROUPS -> "Группы"
+                                        Page.GROUPS -> "Подключения"
                                         Page.SERVER -> "Серверы"
                                         Page.ADD -> "Добавить сервер"
                                     },
@@ -591,7 +591,7 @@ class MainActivity : ComponentActivity() {
                 if (g.groups.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp))
                     val order = g.active.mapNotNull { id -> g.groups.find { it.id == id }?.name }
-                    Item("Группы", order.joinToString(" → ").ifEmpty { "Только явные правила" }) {
+                    Item("Подключения", order.joinToString(" → ").ifEmpty { "Только явные правила" }) {
                         go(Page.GROUPS)
                     }
                 }
@@ -636,7 +636,7 @@ class MainActivity : ComponentActivity() {
             )
         if (g.disabled.isNotEmpty())
             Text(
-                "Для правил с выключенной основной группой соединения и DNS идут напрямую с телефона.",
+                "Для правил с выключенным основным подключением соединения и DNS идут напрямую с телефона.",
                 Modifier.padding(bottom = 12.dp),
                 fontSize = 14.sp,
             )
@@ -648,7 +648,7 @@ class MainActivity : ComponentActivity() {
         var edit by remember { mutableStateOf<String?>(null) }
         val ids = g.queue + g.groups.map { it.id }.filterNot { it in g.queue }
         Text(
-            "Перетащите группу за ручку или нажмите на неё, чтобы выбрать место.",
+            "Перетащите подключение за ручку или нажмите на него, чтобы выбрать место.",
             fontSize = 14.sp,
         )
         for (shared in listOf(true, false)) {
@@ -735,7 +735,7 @@ class MainActivity : ComponentActivity() {
                             if (edit == id) {
                                 if (!allowed)
                                     Text(
-                                        "Администратор ограничил группу явными правилами.",
+                                        "Администратор ограничил подключение явными правилами.",
                                         Modifier.padding(14.dp),
                                     )
                                 else
@@ -776,7 +776,7 @@ class MainActivity : ComponentActivity() {
                 title = { Text("Выключить «${group.name}»?") },
                 text = {
                     Text(
-                        "Если эта группа первая в явном правиле, соединение и DNS пойдут напрямую с телефона. Связанные соединения закроются."
+                        "Если это подключение первое в явном правиле, соединение и DNS пойдут напрямую с телефона. Связанные соединения закроются."
                     )
                 },
                 confirmButton = {

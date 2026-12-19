@@ -52,9 +52,7 @@ try {
   await p.keyboard.press('Escape')
   await p.waitForTimeout(260)
   for (const section of [
-    'Выходы',
-    'Группы',
-    'Цепочки',
+    'Подключения',
     'Правила',
     'Устройства',
     'Соединения',
@@ -71,7 +69,7 @@ try {
     await p.getByLabel('Домен, маска, IPv4, IPv6 или подсеть').fill('example.org')
     await btn('В черновик').click()
     await btn('Проверить и применить').click()
-    await btn('Подтвердить').click()
+    await btn('Сохранить и применить').click()
     await p.getByText('Изменения применены').waitFor()
     await p.reload()
     await p.getByText('example.org', { exact: true }).first().waitFor()

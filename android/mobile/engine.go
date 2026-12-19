@@ -24,6 +24,7 @@ import (
 // Calls except Cancel are serialized by VpnService. A new attempt retains the
 // synthetic address table for applications which cached answers before roaming.
 type Engine struct {
+	probe       *packet.Handler
 	dir         string
 	platform    Platform
 	client      device.Client
@@ -77,8 +78,8 @@ func (e *Engine) ReuseNames(previous *Engine) {
 }
 
 func validate(s device.Session) error {
-	if !s.PublicTCP || len(s.Checks) < 1 || len(s.Checks) > 8 || s.Settings != nil && s.Settings.Scope != "full" {
-		return errors.New("Требуется режим «Весь публичный TCP» и контрольный адрес")
+	if !s.PublicTCP || !s.TUNEnabled() || s.Settings != nil && s.Settings.Scope != "full" {
+		return errors.New("Требуется режим «Весь публичный TCP» и разрешение TUN")
 	}
 	if s.Settings != nil && s.Settings.IPv6 {
 		return errors.New("Для этой сборки отключите IPv6 в настройках телефона на сервере")
@@ -104,22 +105,6 @@ func (e *Engine) Connect(extra string) error {
 	e.names = packet.NewNames(s, true)
 	if err = validate(s); err != nil {
 		return err
-	}
-	_, check, err := s.HealthCheck(e.dir)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(e.ctx, 13*time.Second)
-	defer cancel()
-	for _, addr := range s.Checks {
-		if !check(addr) {
-			continue
-		}
-		res := checks.Check(ctx, c, s, e.dir, addr, "tcp4", true)
-		if res.Error != "" {
-			return errors.New("Проверка " + addr + " · " + res.Error)
-		}
-		break
 	}
 	return e.ctx.Err()
 }
@@ -152,19 +137,13 @@ func (e *Engine) LocalAvailable(extra string) bool {
 	return err == nil && ctx.Err() == nil && validate(s) == nil && s.Revision == e.names.Policy().Revision
 }
 
-func (e *Engine) ProbeName() string {
-	s := e.names.Policy()
-	_, check, err := s.HealthCheck(e.dir)
-	if err != nil {
-		return ""
+// Only called after attaching this engine to VpnService.
+func (e *Engine) BeginProbe() (string, error) {
+	if e.probe == nil || e.ctx.Err() != nil {
+		return "", errors.New("TUN не запущен")
 	}
-	for _, target := range s.Checks {
-		host, port, _ := net.SplitHostPort(target)
-		if port == "443" && net.ParseIP(host) == nil && check(target) {
-			return host
-		}
-	}
-	return ""
+	token := e.probe.BeginProbe()
+	return packet.ProbeName(token) + " " + token, nil
 }
 
 func androidOwner(raw string, supported bool) device.Process {
@@ -211,6 +190,7 @@ func (e *Engine) Start(fd int) error {
 		}
 	}
 	h := &packet.Handler{Names: e.names, Peer: netip.MustParseAddr("198.18.0.2"), Client: e.client, Dir: e.dir, Slots: make(chan struct{}, 128), Owner: proc(6), UDPOwner: proc(17), Emit: func(any) {}}
+	e.probe = h
 	h.Flows.Dir = e.dir
 	e.udpCtx, e.stopUDP = context.WithCancel(e.ctx)
 	h.UDPSession = e.datagramSession

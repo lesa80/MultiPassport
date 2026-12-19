@@ -27,5 +27,8 @@ class ReleaseTest(unittest.TestCase):
         text = release.notes("sample/server", "v" + self.base, "a" * 64, "b" * 64)
         self.assertIn("/releases/download/v" + self.base + "/install.sh", text)
         self.assertNotIn("/latest/", text)
+        self.assertIn("multipassport update --check", text)
+        self.assertIn("--network", text)
+        self.assertIn("--updates", text)
         self.assertLess(text.index("sha256sum -c"), text.index('bash "$f"'))
         self.assertIn("a" * 64, text)

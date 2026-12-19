@@ -1,8 +1,8 @@
-import React, { useState, useMemo } from 'react'
+import {SetupDrawer} from './SetupDrawer.jsx'
+import React, { useState, useMemo, useEffect } from 'react'
 import {
   Button,
   Select,
-  Modal,
   TextInput,
   NumberInput,
   Switch,
@@ -16,52 +16,12 @@ import {
 import { ArrowUp, ArrowDown, X, Pencil, Trash2, Plus, ChevronRight, Settings2 } from 'lucide-react'
 import { pathColumn } from './ConnectionPath.jsx'
 import Grid from './Grid.jsx'
+import {ReviewActions,wantsReview} from './ReviewActions.jsx'
 import { AppSelector } from './AppSelector.jsx'
 import { appKinds } from './appRules.mjs'
 import { describeRows, displayMatch, isDomain, privateDestination, ruleDestination, ruleRows, ruleTitle as title, saveRule } from './conditions.mjs'
-import { unhealthy } from './Health.jsx'
+import {assignRule, changeRules, saveGroup} from './ruleGroups.mjs'
 
-function RouteSummary({ id, d, cfg }) {
-  const { chains, names, failover } = cfg.routing
-  const paths = cfg.groups[id] || []
-  const name = (k) => names[k] || k
-  const path = (key) => chains[key].map(name).join(' → ')
-  const matches = (key) => {
-    const steps = chains[key]
-    const exit = steps.at(-1).replace(/^(wifi|lan):/, '')
-    const live = d.exits.find((x) => x.id === exit)
-    if (!live || live.error || unhealthy(d, exit)) return false
-    if (steps.length > 1 && d.config.exits[exit].transport !== steps.at(-2).replace(/^(wifi|lan):/, ''))
-      return false
-    if (steps[0].includes(':')) {
-      const devs =
-        steps.length > 1 ? d.exits.find((x) => x.id === steps[0].split(':')[1])?.devices : live.devices
-      return devs?.some(
-        (dev) =>
-          steps[0].startsWith(d.media?.[dev] + ':') &&
-          (steps.length === 1 || live.path?.[0]?.endsWith('(' + dev + ')')),
-      )
-    }
-    return true
-  }
-  const first = paths.find(matches)
-  const others = paths.filter((k) => k !== first)
-  return (
-    <small className="routeHint">
-      {first ? (
-        <strong>Доступно · {path(first)}</strong>
-      ) : (
-        <span className="vpnError">Нет подтверждённого пути</span>
-      )}
-      {first &&
-        others.length > 0 &&
-        '　/　' +
-          others
-            .map((k) => path(k) + (failover === id && k === paths[0] ? ' (возврат вручную)' : ''))
-            .join('　/　')}
-    </small>
-  )
-}
 const deviceMedia = {auto:'Авто', wifi:'Wi-Fi', ethernet:'Ethernet'}
 const routeKey = r => r.localInterface ? '@'+r.localInterface : r.via
 const devicePath = kind => 'Устройство → '+deviceMedia[kind]
@@ -88,7 +48,7 @@ function PrivateAccessHint({ rule, clients }) {
   return (
     <small>
       Доступ к частным адресам зависит от прав в разделе «Устройства».
-      {(shared(rule) || rule.fallbackGroups?.length > 0) && ' Проверьте, что все группы очереди подходят для этой сети.'}
+      {(shared(rule) || rule.fallbackGroups?.length > 0) && ' Проверьте, что все подключения очереди подходят для этой сети.'}
     </small>
   )
 }
@@ -100,7 +60,7 @@ function RouteChoice({rule,choices,onChange,routing,clients}) {
   const client=clients?.find(c=>c.id===rule.device)
   const udpDisabled = rule.protocol==='udp' && client?.settings && !client.settings.udp
   return <div className="stack">
-    <b>Маршрутизация</b>
+
     <SegmentedControl fullWidth aria-label="Маршрутизация" value={direct?'device':'server'}
       data={[{value:'server',label:'Через прокси-сервер'},{value:'device',label:'Напрямую с устройства'}]}
       onChange={value=>{
@@ -144,7 +104,7 @@ function RuleQueue({ rule, choices, onChange, routing }) {
       {inherited ? (
         <>
           <strong>{sharedOrder(routing).map((id) => routing.names[id]).join(' → ')}</strong>
-          <small>Если изменить общую очередь, правило автоматически подхватит новый порядок групп.</small>
+          <small>Если изменить общую очередь, правило автоматически подхватит новый порядок подключений.</small>
         </>
       ) : (
         <GroupOrder rule={rule} choices={choices} onChange={onChange} />
@@ -166,19 +126,25 @@ function GroupOrder({ rule, choices, onChange, defaults }) {
   }
   return (
     <div className={defaults ? 'ruleOrder' : 'stack'}>
-      <b>Порядок групп</b>
+      <b>Порядок подключений</b>
       <small>
         {defaults
-          ? 'Сервер начинает с первой группы и переходит к следующей, если доступные цепочки не дали ответа.'
-          : 'Если ни одна активная цепочка группы не подключилась, сервер пробует следующую группу.'}
+          ? 'Первое подключение используется для запросов вне правил.'
+          : 'Перетащите строки в порядке попыток. Резерв используется при ошибке подключения.'}
       </small>
       {order.map((id, i) => {
         const name = choices.find((o) => o.value === id)?.label || id
         return (
-          <div key={id} className="ruleGroupRow">
+          <div key={id} className="ruleGroupRow" draggable
+            onDragStart={e=>e.dataTransfer.setData('application/x-mp-connection',id)}
+            onDragOver={e=>e.preventDefault()} onDrop={e=>{
+              e.preventDefault()
+              const from=order.indexOf(e.dataTransfer.getData('application/x-mp-connection'))
+              if(from>=0 && from!==i)move(from,i)
+            }}>
             <span>{i + 1}</span>
             <Select
-              aria-label={i ? 'Группа ' + (i + 1) : 'Группа'}
+              aria-label={i ? 'Подключение ' + (i + 1) : 'Подключение'}
               description={defaults?.(id)}
               inputWrapperOrder={['label', 'input', 'description', 'error']}
               data={choices.filter((o) => o.value === id || !order.includes(o.value))}
@@ -225,8 +191,8 @@ function GroupOrder({ rule, choices, onChange, defaults }) {
       {!!available.length && (
         <Select
           key={order.length}
-          aria-label="Добавить резервную группу"
-          placeholder="Добавить резервную группу"
+          aria-label="Добавить подключение"
+          placeholder="Добавить подключение"
           leftSection={<Plus size={15} />}
           data={available}
           value={null}
@@ -252,7 +218,7 @@ export function GroupOrderReview({ before, after }) {
   if (!changes.length && !changedDefaults) return null
   return (
     <div className="mp-changes">
-      <b>{changes.some(r=>r.localInterface)?'Изменения маршрутов':'Новый порядок групп'}</b>
+      <b>{changes.some(r=>r.localInterface)?'Изменения маршрутов':'Новый порядок подключений'}</b>
       {changedDefaults && (
         <div>
           Общая очередь · все устройства
@@ -262,7 +228,7 @@ export function GroupOrderReview({ before, after }) {
           {inherited.length > 0 && <small>Связанных правил · {inherited.length}</small>}
           {privateRules.length > 0 && (
             <Alert color="orange">
-              Проверьте доступ к частным IP через все группы очереди. Назначения ·{' '}
+              Проверьте доступ к частным IP через все подключения очереди. Назначения ·{' '}
               {privateRules.map(title).join(', ')}
             </Alert>
           )}
@@ -296,7 +262,7 @@ function relationship(r, all) {
     .filter(Boolean)
     .join('　')
 }
-export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
+export default function Rules({ caption, cfg, d, patch, choices, devices, Box, focus }) {
   const route=location.hash.split('/')[1]
   const selectedGroup=Object.hasOwn(cfg.groups,route)?route:null
   const [scope, choose] = useState(focus?.device || (selectedGroup?'*':''))
@@ -319,6 +285,38 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
   )
 
   const rules = cfg.rules
+  const collections=cfg.routing.ruleGroups||{}
+  const [selection,select]=useState(new Set())
+  const selectionKey=JSON.stringify([scope,rules,collections])
+  useEffect(()=>{select(new Set());open(null)},[selectionKey])
+  const [dialog,open]=useState(null)
+  const [warning,warn]=useState('')
+  const groupList=device=>Object.entries(collections).filter(([,g])=>(g.device||'')===(device||''))
+    .map(([value,g])=>({value,label:g.name}))
+  const localGroups=groupList(scope)
+  const selected=()=>new Set([...selection].filter(i=>rules[i]&&(rules[i].device||'')===scope))
+  function finish(fields,review=false,done){
+    patch(fields,review,()=>{
+      select(new Set())
+      open(null)
+      S(null)
+      warn('')
+      done?.()
+    })
+  }
+  function groupForm(id,indices=new Set()){
+    const g=collections[id]
+    const first=rules[[...indices][0]]
+    const form=g||{name:'',device:scope,via:first?.via??'auto',fallbackGroups:first?.fallbackGroups,localInterface:first?.localInterface}
+    warn('')
+    open({type:'group',id:id||'rg-'+crypto.randomUUID(),form,indices})
+  }
+  function toggleSelection(ix){
+    const next=selected()
+    const remove=ix.every(i=>next.has(i))
+    for(const i of ix)remove?next.delete(i):next.add(i)
+    select(next)
+  }
   const all = useMemo(() => describeRows(rules), [rules])
   const [related, S] = useState(()=>newRule ? all.find(r=>r.sources.includes(rules.indexOf(newRule)))?.index : null)
   const names = cfg.routing.names
@@ -338,17 +336,17 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
   const label = (id) => id?.startsWith('@') ? devicePath(id.slice(1)) : id === 'auto' ? 'Общая очередь' : names[id] || id
   const paths = (id) => (cfg.groups[id]||[]).map(label).join(' / ')
   const orderText = (r) => ruleOrderText(r, cfg.routing)
-  function edit(i, via = 'default') {
+  function edit(i, via = 'default', groupID='') {
     S(null)
     if (i == null) {
-      E({ sources: [], includeSubdomains: true, name: '', match: '', port: 0, ...(via.startsWith('@') ? {localInterface:via.slice(1),via:''} : {via}), device: scope==='*'?'':scope })
+      E(assignRule({ sources: [], includeSubdomains: true, name: '', match: '', port: 0, ...(via.startsWith('@') ? {localInterface:via.slice(1),via:''} : {via}), device: scope==='*'?'':scope },groupID,collections))
     } else {
       const { sources, match, includeSubdomains } = all[i]
       E({ ...rules[sources[0]], sources, match, includeSubdomains, anyAddress: !match })
     }
   }
   function updateRow(row, remove = false) {
-    patch({ rules: rules.flatMap((r, i) => {
+    finish({ rules: rules.flatMap((r, i) => {
       if (!row.sources.includes(i)) return [r]
       return remove ? [] : [{ ...r, disabled: !r.disabled }]
     }) })
@@ -357,12 +355,18 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
   const canSave = editing && (editing.anyAddress ? !!editing.app?.trim() : !!editing.match.trim()) &&
     (!editing.appKind || editing.appKind==='name' || !!editing.appMatch)
   const groups = [
-    { id: 'via', title: 'По группам', value: routeKey, label, hide: 'via' },
+    { id: 'collection', title: 'По группам правил', value:r=>r.ruleGroup||'/', label:id=>collections[id]?.name||'Без группы',hide:'collection' },
+    { id: 'via', title: 'По подключениям', value: routeKey, label, hide: 'via' },
     { id: 'family', title: 'По доменам и IP', value: (r) => r.family },
     { id: 'app', title: 'По приложениям', value: (r) => r.app || 'Все приложения', hide: 'app' },
     { id: 'type', title: 'По типу назначения', value: (r) => r.type },
   ]
+  const count=all.filter(r=>r.sources.some(i=>selection.has(i))).length
   const cols = [
+    {id:'select',title:'',essential:true,fixed:true,width:44,min:40,
+      render:r=>(r.device||'')===scope && <Checkbox aria-label={'Выбрать · '+title(r)} checked={r.sources.every(i=>selection.has(i))}
+        onChange={()=>toggleSelection(r.sources)}/>},
+    {id:'collection',title:'Группа правил',width:155,value:r=>collections[r.ruleGroup]?.name||'Без группы'},
     {
       id: 'on',
       title: 'Вкл.',
@@ -421,9 +425,9 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
       {pathColumn(r=>!!r.localInterface,r=>r.localInterface?deviceMedia[r.localInterface]:orderText(r)).render(r)}
       <span>{r.localInterface ? orderText(r) : shared(r) ?
         <button className="link" onClick={()=>setDefaultDraft({via:order[0],fallbackGroups:order.slice(1)})}>Общая очередь</button> :
-        groupOrder(r).map((id,i)=><React.Fragment key={id}>{i>0?' → ':''}<a className="link" href={'#groups/'+id}>{label(id)}</a></React.Fragment>)}</span>
+        groupOrder(r).map((id,i)=><React.Fragment key={id}>{i>0?' → ':''}<a className="link" href={'#connections/'+id}>{label(id)}</a></React.Fragment>)}</span>
     </div>},
-    { id: 'via', title: 'Группа', width: 155, hidden:true, filterWhenHidden:true, value: (r) => label(routeKey(r)) },
+    { id: 'via', title: 'Подключение', width: 155, hidden:true, filterWhenHidden:true, value: (r) => label(routeKey(r)) },
     { id: 'type', title: 'Тип', hidden: true, value: (r) => r.type },
     { id: 'scope', title: 'Область', hidden: true, value: (r) => r.device || 'Общие' },
     {
@@ -476,14 +480,18 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
   ]
   const current = all[related]
   const conflicts = items.filter((r) => r.conflict)
-  return (
+  return <>
+    <div className="heading">{caption}
+      <Button leftSection={<Plus size={16}/>} onClick={()=>{if(scope==='*')choose('');edit(null,selectedGroup||'default')}}>Добавить правило</Button>
+    </div>
     <Box>
       {selectedGroup && <div className="gridTags">
-        <a className="link" href="#rules">Группа · {label(selectedGroup)} ×</a>
+        <a className="link" href="#rules">Подключение · {label(selectedGroup)} ×</a>
       </div>}
       <div className="fallback defaultQueue">
         <div>
           <b>Если нет подходящего правила</b>
+          {!scope&&<small>Сервер пробует подключения по порядку.</small>}
           {scope&&scope!=='*'&&<small>Порядок сервера{d.clients?.find(c=>c.id===scope)?.localGroups?' · устройство может изменить его':''}</small>}
         </div>
         <div className="defaultSteps">
@@ -507,12 +515,11 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
         </Button>
       </div>
       {!allowed && <Alert color="orange">Для этого устройства разрешены только назначения из правил.</Alert>}
-      <Modal
+      <SetupDrawer reviewable
         title="Общая очередь"
         opened={!!defaultDraft}
-        centered
         onClose={() => setDefaultDraft(null)}
-        size="md"
+        size={560}
       >
         {defaultDraft && (
           <div className="stack">
@@ -521,28 +528,24 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
               {' '}Таких правил в профиле — {all.filter(shared).length}.
             </div>
             <GroupOrder defaults={paths} rule={defaultDraft} choices={choices} onChange={setDefaultDraft} />
+            <details><summary>Когда сервер пробует следующее подключение?</summary>
             <small>
               Для HTTPS проверяем начало TLS и, если есть резерв, доступность сайта отдельным HEAD / без
               данных клиента. Для HTTP повторяем только GET и HEAD без тела до первого ответа. Для прочих
               протоколов проверяем подключение TCP.
             </small>
-            <small>Для UDP вне правил выберите «По правилам и общей очереди» в настройках устройства. Повторная отправка датаграмм не выполняется.</small>
+            <small>Для UDP вне правил выберите «По правилам и общей очереди» в настройках устройства. Повторная отправка датаграмм не выполняется.</small></details>
             <div className="line end">
               <Button variant="default" onClick={() => setDefaultDraft(null)}>
                 Отмена
               </Button>
-              <Button
-                onClick={() => {
-                  patch({ routing: { ...cfg.routing, defaultGroups: groupOrder(defaultDraft) } })
-                  setDefaultDraft(null)
-                }}
-              >
-                В черновик
-              </Button>
             </div>
+            <ReviewActions onChoose={review=>{
+              patch({routing:{...cfg.routing,defaultGroups:groupOrder(defaultDraft)}},review,()=>setDefaultDraft(null))
+            }}/>
           </div>
         )}
-      </Modal>
+      </SetupDrawer>
       {!!conflicts.length && (
         <Alert color="red">
           Повторяющихся активных условий — {conflicts.length}.{' '}
@@ -551,7 +554,44 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
           </button>
         </Alert>
       )}
+      {scope!=='*' && <div className="line wrap ruleActions">
+        {count ? <>
+          <b>Выбрано · {count}</b>
+          <Button size="xs" variant="default" onClick={()=>open({type:'move',indices:selected()})}>Переместить</Button>
+          <Button size="xs" variant="default" onClick={()=>groupForm('',selected())}>Создать группу из выбранных</Button>
+          <Button size="xs" variant="default" onClick={()=>finish(changeRules(cfg,selected(),'enable'))}>Включить</Button>
+          <Button size="xs" variant="default" onClick={()=>finish(changeRules(cfg,selected(),'disable'))}>Выключить</Button>
+          <Button size="xs" variant="subtle" color="red" onClick={()=>open({type:'remove',indices:selected()})}>Удалить</Button>
+          <Button size="xs" variant="subtle" onClick={()=>select(new Set())}>Снять выделение</Button>
+        </>:<>
+          <Button size="xs" variant="default" leftSection={<Plus size={14}/>} onClick={()=>groupForm('')}>Создать группу</Button>
+          {!!localGroups.length&&<Select size="xs" aria-label="Управление группами" placeholder="Изменить группу" searchable data={localGroups} value={null} onChange={id=>id&&groupForm(id)}/>}
+          <small>Измените путь группы, чтобы обновить сразу все её правила.</small>
+        </>}
+      </div>}
+      <SetupDrawer reviewable step={dialog?.type==='group'?1:0} opened={!!dialog} onClose={()=>open(null)} size={620}
+        title={dialog?.type==='group'?(collections[dialog.id]?'Изменить группу':'Создать группу правил'):dialog?.type==='move'?'Переместить правила':'Удалить выбранные правила?'}>
+        {dialog?.type==='group' ? <form className="stack" onSubmit={e=>{
+          e.preventDefault()
+          try{finish(saveGroup(cfg,dialog.id,dialog.form,dialog.indices),wantsReview(e))}catch(error){warn(error.message)}
+        }}>
+          <TextInput autoFocus required label="Название группы" maxLength={80} value={dialog.form.name}
+            onChange={e=>open({...dialog,form:{...dialog.form,name:e.currentTarget.value}})}/>
+          <small>Маршрут изменится у всех правил этой группы. Порядок и приоритет условий сохранятся.</small>
+          <RouteChoice key={dialog.id} rule={dialog.form} clients={d.clients} choices={choices} routing={cfg.routing} onChange={form=>open({...dialog,form})}/>
+          {warning&&<Alert color="red">{warning}</Alert>}
+          <div className="line wrap">
+            {collections[dialog.id]&&<Button type="button" variant="subtle" color="red" onClick={()=>finish(saveGroup(cfg,dialog.id,null))}>Расформировать с сохранением маршрутов</Button>}
+            <ReviewActions/>
+          </div>
+        </form>:dialog?.type==='move'?<div className="stack">
+          <Select label="Группа правил" data={[{value:'/',label:'Без группы'},...localGroups]} value={dialog.target||null} onChange={target=>open({...dialog,target})}/>
+          <small>{dialog.target && dialog.target!=='/'?'Новый маршрут · '+orderText(collections[dialog.target]):'При выходе из группы правила сохраняют её маршрут.'}</small>
+          <Button disabled={!dialog.target} onClick={()=>finish(changeRules(cfg,dialog.indices,'move',dialog.target==='/'?'':dialog.target))}>В черновик</Button>
+        </div>:dialog?.type==='remove'&&<Button color="red" onClick={()=>finish(changeRules(cfg,dialog.indices,'remove'))}>Удалить из черновика</Button>}
+      </SetupDrawer>
       <Grid
+        initial={['collection']}
         key={scope}
         name="rules"
         rows={items}
@@ -559,64 +599,27 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
         groups={groups}
         cacheKey={'rules/'+scope+'/'+(selectedGroup||'')}
         beforeSearch={<select className="gridSelect scopePicker" aria-label="Область правил" value={scope||'/'}
-          onChange={e=>choose(e.target.value==='/'?'':e.target.value)}>
+          onChange={e=>{select(new Set());choose(e.target.value==='/'?'':e.target.value)}}>
           {options.map(o=><option key={o.value} value={o.value}>{o.label} · {all.filter(r=>o.value==='*'||(r.device||'/')===o.value).length}</option>)}
         </select>}
-        extra={<Button size="xs" leftSection={<Plus size={15}/>} onClick={()=>{if(scope==='*')choose('');edit(null,selectedGroup||'default')}}>Добавить правило</Button>}
         getKey={(r) => r.index}
         placeholder="Поиск правил"
-        search={(r) => [title(r), r.appMatch?.team, r.appMatch?.id, ...r.sources.flatMap(i => [rules[i].name, rules[i].match]), orderText(r)].join(' ')}
+        search={(r) => [title(r), r.appMatch?.team, r.appMatch?.id, ...r.sources.flatMap(i => [rules[i].name, rules[i].match]), orderText(r),collections[r.ruleGroup]?.name].join(' ')}
         rowClass={(r) => (r.disabled ? 'disabled' : '')}
-        empty="Нет правил в этой области"
-        summary={(xs, kind, id) => (
-          <>
-            {xs.some((x) => x.disabled) && (
-              <small>
-                {xs.filter((x) => !x.disabled).length} вкл. · {xs.filter((x) => x.disabled).length} выкл.
-              </small>
-            )}
-            {kind === 'via' ? (
-              id.startsWith('@') ? <small>DNS и соединение с устройства</small> : id === 'auto'
-                ? <small>{sharedOrder(cfg.routing).map(label).join(' → ')}</small>
-                : <RouteSummary id={id} d={d} cfg={cfg} />
-            ) : (
-              <small>{[...new Set(xs.map((x) => label(routeKey(x))))].join(' · ')}</small>
-            )}
+        empty="Правил пока нет. Добавьте сайт или приложение, для которого нужен особый путь."
+        summary={(xs,kind,id)=><small>{kind==='collection' && collections[id] ? orderText(collections[id]) : [...new Set(xs.map(orderText))].slice(0,2).join(' · ')}</small>}
+        groupTools={(xs,kind,id)=>{
+          const group=kind==='collection' && collections[id]
+          if(!group || (group.device||'')!==scope)return null
+          const members=rules.flatMap((r,i)=>r.ruleGroup===id?[i]:[])
+          const active=members.some(i=>!rules[i].disabled)
+          return <>
+            <Switch size="xs" checked={active} aria-label={'Включить группу · '+group.name}
+              onChange={()=>finish(changeRules(cfg,new Set(members),active?'disable':'enable'))}/>
+            <ActionIcon variant="subtle" aria-label={'Настроить группу · '+group.name} onClick={()=>groupForm(id)}><Settings2 size={16}/></ActionIcon>
+            <Button size="compact-xs" variant="subtle" aria-label={'Добавить в группу · '+group.name} onClick={()=>edit(null,'default',id)}>Добавить правило</Button>
           </>
-        )}
-        groupTools={(_, kind, id) =>
-          kind === 'via' && (
-            <>
-              {id.startsWith('@') ? null : id === 'auto' ? (
-                <Tooltip label="Настроить общую очередь">
-                  <ActionIcon aria-label="Настроить общую очередь" variant="subtle" color="gray"
-                    onClick={() => setDefaultDraft({ via: order[0], fallbackGroups: order.slice(1) })}>
-                    <Settings2 size={16} />
-                  </ActionIcon>
-                </Tooltip>
-              ) : <Tooltip label="Настроить группу">
-                <ActionIcon
-                  component="a"
-                  href={'#groups/' + id}
-                  aria-label={'Настроить группу · ' + label(id)}
-                  variant="subtle"
-                  color="gray"
-                >
-                  <Settings2 size={16} />
-                </ActionIcon>
-              </Tooltip>}
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                leftSection={<Plus size={14} />}
-                aria-label={'Добавить в группу · ' + label(id)}
-                onClick={() => edit(null, id)}
-              >
-                Добавить
-              </Button>
-            </>
-          )
-        }
+        }}
       />
       <Drawer position="right" title="Связанные условия" opened={!!current} onClose={() => S(null)}>
         {current && (
@@ -669,39 +672,40 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
           </div>
         )}
       </Drawer>
-      <Modal
-        size="lg"
+      <SetupDrawer reviewable
+        size={710}
+        closeOnClickOutside={false}
         title={!editing?.sources.length ? 'Новое правило' : 'Изменить правило'}
         opened={!!editing}
         onClose={() => E(null)}
-        centered
       >
         {editing && (
           <form
-            className="stack"
+            className="stack ruleEditor"
             onSubmit={(ev) => {
               ev.preventDefault()
               if (!canSave) return
               const { sources, ...r } = editing
-              patch({ rules: saveRule(rules, sources, r) })
-              choose(r.device || '')
-              E(null)
+              finish({ rules: saveRule(rules, sources, r) },wantsReview(ev),()=>{
+                choose(r.device || '')
+                E(null)
+              })
             }}
           >
-            <div className="ruleFields">
+            <b>1. Для кого и для каких адресов</b>
+            <div className="ruleFields ruleBasics">
               <Select
                 label="Где применять"
                 allowDeselect={false}
-                data={options}
+                data={options.filter(o=>o.value!=='*')}
                 value={editing.device || '/'}
                 onChange={(value) =>
                   E({
                     ...editing,
-                    device: value === '/' ? '' : value,
+                    device: value === '/' ? '' : value, ruleGroup:undefined,
                   })
                 }
               />
-              <AppSelector key={editing.sources.join()} events={d.history?.events || []} rule={editing} onChange={E} />
               <Select
                 label="Назначение"
                 allowDeselect={false}
@@ -731,6 +735,11 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
                   />
                 )}
               </div>}
+            </div>
+            <details className="ruleLimits" key={editing.anyAddress?'any':'address'} open={!!(editing.anyAddress||editing.app||editing.appMatch||editing.appKind||editing.port||editing.protocol)}>
+              <summary>{editing.anyAddress?'Выберите приложение':'Приложение, протокол и порт'}</summary>
+              <div className="ruleFields">
+              <AppSelector key={editing.sources.join()} events={d.history?.events||[]} rule={editing} onChange={E}/>
               <Select label="Протокол" allowDeselect={false} value={editing.protocol||'both'}
                 data={[{value:'both',label:'TCP и UDP'},{value:'tcp',label:'TCP'},{value:'udp',label:'UDP'}]}
                 onChange={value=>E({...editing,protocol:value==='both'?'':value})}/>
@@ -743,17 +752,24 @@ export default function Rules({ cfg, d, patch, choices, devices, Box, focus }) {
                 value={editing.port || ''}
                 onChange={(v) => field('port', v)}
               />
-            </div>
+              </div>
+            </details>
             {!editing.anyAddress && privateDestination(editing.match) && (
               <PrivateAccessHint rule={editing} clients={d.clients} />
             )}
-            <RouteChoice key={editing.sources.join(',')} clients={d.clients} rule={editing} choices={choices} onChange={E} routing={cfg.routing} />
-            <Button type="submit" disabled={!canSave}>
-              В черновик
-            </Button>
+            <b>2. Как направлять запросы</b>
+            {groupList(editing.device).length>0&&<Select label="Группа правил" allowDeselect={false} value={editing.ruleGroup||'/'}
+              data={[{value:'/',label:'Без группы'},...groupList(editing.device)]}
+              onChange={id=>E(assignRule(editing,id==='/'?'':id,collections))}/>}
+            {editing.ruleGroup?<small>Маршрут группы · {orderText(editing)}</small>:<RouteChoice key={editing.sources.join(',')} clients={d.clients} rule={editing} choices={choices} onChange={E} routing={cfg.routing} />}
+            <ReviewActions disabled={!canSave} hint={canSave?
+              [editing.device?options.find(o=>o.value===editing.device)?.label||editing.device:'Все устройства',editing.app,
+              editing.anyAddress?'Любой адрес':editing.match,!editing.anyAddress&&isDomain(editing.match)&&editing.includeSubdomains&&'поддомены',
+              editing.protocol?.toUpperCase(),editing.port&&'порт '+editing.port].filter(Boolean).join(' · ')+' → '+orderText(editing):
+              editing.anyAddress||editing.appKind&&editing.appKind!=='name'&&!editing.appMatch?'Выберите приложение.':'Укажите адрес сайта или сети.'}/>
           </form>
         )}
-      </Modal>
+      </SetupDrawer>
     </Box>
-  )
+  </>
 }

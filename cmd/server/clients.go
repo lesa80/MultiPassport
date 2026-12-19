@@ -26,7 +26,10 @@ import (
 )
 
 // Device is the immutable rule scope. Label can change independently.
+func (r registration) tunAllowed() bool { return r.TUN || len(r.Checks) > 0 }
+
 type registration struct {
+	TUN             bool                   `json:"tun,omitempty"`
 	RulesOnly       []string               `json:"rulesOnly,omitempty"`
 	LocalGroups     bool                   `json:"localGroups"`
 	Settings        *device.ClientSettings `json:"settings,omitempty"`
@@ -91,7 +94,7 @@ type registry struct {
 }
 
 func (r registration) profile() enrollment {
-	return enrollment{settings: r.Settings, Device: r.ID, Source: r.Source, Listen: r.Listen, Checks: r.Checks, BindingRevision: r.Revision, PublicTCP: r.Public, allowPrivate: r.Private, localGroups: r.LocalGroups, rulesOnly: r.RulesOnly, managed: true, external: r.External, externalOnly: r.ExternalOnly, externalPanel: r.ExternalPanel}
+	return enrollment{tun: r.tunAllowed(), settings: r.Settings, Device: r.ID, Source: r.Source, Listen: r.Listen, Checks: r.Checks, BindingRevision: r.Revision, PublicTCP: r.Public, allowPrivate: r.Private, localGroups: r.LocalGroups, rulesOnly: r.RulesOnly, managed: true, external: r.External, externalOnly: r.ExternalOnly, externalPanel: r.ExternalPanel}
 }
 func (b *registry) profiles(cfg exits.Config, records map[string]registration) ([]enrollment, error) {
 	result := slices.Clone(b.legacy)
@@ -208,6 +211,7 @@ func loadClients(path string, cfg exits.Config, files []string, profiles []enrol
 }
 
 type clientChange struct {
+	TUN                                   *bool
 	RulesOnly                             []string
 	LocalGroups                           *bool
 	Network                               string
@@ -306,7 +310,15 @@ func (c *console) manageClient(q clientChange) (any, error) {
 			r.ExternalOnly = false
 		}
 		r.Checks = q.Checks
-		if ok && len(r.Checks) == 0 && len(b.records[r.ID].Checks) > 0 {
+		if q.TUN != nil {
+			r.TUN = *q.TUN
+			if !r.TUN {
+				r.Checks = nil
+			}
+		} else {
+			r.TUN = false // old editors express this grant through Checks
+		}
+		if ok && !r.tunAllowed() && b.records[r.ID].tunAllowed() {
 			// Older clients index the first check unconditionally during capture.
 			// Invalidate that session when the administrator disables TUN.
 			r.Revision = fmt.Sprintf("%x", sha256.Sum256([]byte(r.Revision+fmt.Sprint(r.Serial))))
@@ -316,9 +328,13 @@ func (c *console) manageClient(q clientChange) (any, error) {
 		} else if r.Public == "" {
 			r.Public = "default"
 		}
+		// Only a new device explicitly granted public TCP can use the queue on an empty server.
+		if q.Action == "create" && r.Public != "" && r.tunAllowed() && len(c.cfg.Rules) == 0 {
+			r.Settings = &device.ClientSettings{Scope: "full", Proxy: true, Recover: true, Resume: true}
+		}
 		if r.Settings != nil {
 			policy := *r.Settings
-			if len(r.Checks) == 0 {
+			if !r.tunAllowed() {
 				policy = device.ClientSettings{Scope: "proxy", Proxy: true}
 			} else if r.Public == "" && policy.Scope == "full" {
 				policy.Scope = "scoped"
@@ -351,6 +367,13 @@ func (c *console) manageClient(q clientChange) (any, error) {
 	case "unblock":
 		r.Blocked = false
 	case "delete":
+		if c.cfg.Routing != nil {
+			for _, g := range c.cfg.Routing.RuleGroups {
+				if g.Device == r.ID {
+					return nil, errors.New("сначала расформируйте персональные группы правил")
+				}
+			}
+		}
 		for _, rule := range c.cfg.Rules {
 			if rule.Device == r.ID {
 				return nil, errors.New("сначала удалите или перенесите персональные правила")

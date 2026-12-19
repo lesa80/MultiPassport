@@ -39,3 +39,35 @@ test('review lists deleted rules and changed control sites, ignores revision',()
   assert.equal(result.count,2)
   assert.match(result.details.join(' '),/LAN.*new.*Удалить.*host.example/)
 })
+
+import {probeMessage,usageText} from './navigation.mjs'
+test('diagnostics separate a website response from an authenticated session',()=>{
+  assert.match(probeMessage({status:200,steps:[{},{}]}),/перенаправления/)
+  assert.match(probeMessage({status:403}),/отказал/)
+  assert.match(probeMessage({error:'lookup host: timeout',status:200}),/DNS/)
+  assert.match(probeMessage({error:'x509 certificate'}),/сертификат/)
+  assert.match(probeMessage({status:302}),/не подтверждено/)
+})
+test('queue position and explicit rule usage are counted independently',()=>{
+  const cfg={routing:{defaultGroups:['a','b']}, rules:[{match:'a.example',via:'a',fallbackGroups:['b']},{disabled:true,match:'b.example',via:'b'}]}
+  assert.equal(usageText(cfg,'b'),'Общая очередь · № 2 · Правил · 1')
+  assert.match(usageText(cfg,'c'),/Вне очереди/)
+})
+
+test('review includes the device label, direct interface and ordered fallback',()=>{
+  const cfg={routing:{names:{a:'VPN',b:'LAN'},chains:{}},groups:{},exits:{},rules:[]}
+  const after={...cfg,rules:[{match:'mail.example',device:'phone',localInterface:'ethernet'},
+    {match:'wiki.example',via:'a',fallbackGroups:['b']}]}
+  const {details}=changeList(cfg,after,[{id:'phone',label:'Телефон'}])
+  assert.match(details[0],/Телефон.*Ethernet/)
+  assert.match(details[1],/VPN → LAN/)
+})
+
+test('one change per domain pair without hiding a separately edited subdomain',()=>{
+  const cfg={routing:{names:{a:'Сеть',b:'VPN'},chains:{}},groups:{},exits:{},rules:[]}
+  const root={match:'example.org',via:'a',port:443,protocol:'tcp'}
+  const mask={...root,match:'*.example.org'}
+  const pair={...cfg,rules:[root,mask]}
+  assert.deepEqual(changeList(cfg,pair).details,['Добавить · example.org:443 + поддомены · TCP · Все устройства · Сеть'])
+  assert.deepEqual(changeList(pair,{...cfg,rules:[root,{...mask,via:'b'}]}).details,['Изменить · .example.org:443 · TCP · Все устройства · VPN'])
+})

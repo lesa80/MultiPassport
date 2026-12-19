@@ -248,3 +248,21 @@ func TestMTLS(t *testing.T) {
 		t.Fatal(line)
 	}
 }
+
+func TestExplicitQueueOnlyProfile(t *testing.T) {
+	for _, tt := range []struct {
+		raw string
+		ok  bool
+	}{
+		{`{"revision":"a","publicTCP":true,"rulesRevision":"r","targets":[]}`, true},
+		{`{"revision":"a","publicTCP":true,"rulesRevision":"r"}`, false},
+		{`{"revision":"a","publicTCP":true,"rulesRevision":"r","targets":null}`, false},
+		{`{"revision":"a","rulesRevision":"r","targets":[]}`, false},
+		{`{"revision":"a","publicTCP":true,"targets":[]}`, false},
+	} {
+		var s Session
+		if err := json.Unmarshal([]byte(tt.raw), &s); err != nil || s.validProfile() != tt.ok {
+			t.Error(tt.raw, err)
+		}
+	}
+}

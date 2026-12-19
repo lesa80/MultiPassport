@@ -20,7 +20,7 @@ func checkPair(cfg exits.Config, managed string) error {
 	if err != nil {
 		return err
 	}
-	if p.ID != "" && p.ID != managed {
+	if p.ID != "" && p.ID != managed && !networkPeer(cfg, p.ID) {
 		return fmt.Errorf("помощник маршрутов не управляет выходом %s", p.ID)
 	}
 	return nil
@@ -29,7 +29,7 @@ func checkPair(cfg exits.Config, managed string) error {
 // The health worker owns all transitions, including manual return requests.
 func (c *console) requestReturn(cfg exits.Config, id string, apply bool) (string, error) {
 	p, err := cfg.Pair()
-	if err != nil || id == "" || p.ID != id || p.Selected(cfg) != p.Reserve || c.peerID != id || c.route == nil {
+	if err != nil || id == "" || p.ID != id || p.Selected(cfg) != p.Reserve || (c.peerID != id || c.route == nil) && !networkPeer(cfg, id) {
 		return "", errors.New("резервная цепочка не активна")
 	}
 	m := &c.health
@@ -74,7 +74,11 @@ func (c *console) switchLease(cfg exits.Config, trial bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.trial = nil
-	if res := c.route.Sync(cfg, false); res.Error != "" {
+	if pair, _ := cfg.Pair(); networkPeer(cfg, pair.ID) {
+		if _, err := c.networkSync(context.Background(), cfg, false, ""); err != nil {
+			return err
+		}
+	} else if res := c.route.Sync(cfg, false); res.Error != "" {
 		return errors.New(res.Error)
 	}
 	if trial {
@@ -139,7 +143,7 @@ func verifyVPN(ctx context.Context, cfg exits.Config, id string) error {
 }
 
 func (c *console) prepareTransport(ctx context.Context, after exits.Config, id string, t vpnMenu) error {
-	if c.peerID != id || c.route == nil {
+	if (c.peerID != id || c.route == nil) && !networkPeer(after, id) {
 		return errors.New("нет помощника маршрутов")
 	}
 	parent := after.Exits[id].Transport
@@ -151,7 +155,11 @@ func (c *console) prepareTransport(ctx context.Context, after exits.Config, id s
 			return fmt.Errorf("нет связи через %s · %s", parent, msg)
 		}
 	}
-	if res := c.route.Sync(after, true); res.Error != "" {
+	if networkPeer(after, id) {
+		if _, err := c.networkSync(ctx, after, true, ""); err != nil {
+			return err
+		}
+	} else if res := c.route.Sync(after, true); res.Error != "" {
 		return errors.New(res.Error)
 	}
 	if err := checkChildren(after, id, exits.Exit.WaitDisconnected); err != nil {

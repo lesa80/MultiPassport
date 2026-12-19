@@ -121,7 +121,7 @@ static BOOL addRoute(NSString *iface, NSString *base, NSString *mask) {
     return run(@"/sbin/route",@[@"-n",@"add",@"-net",base,@"-netmask",mask,@"-interface",iface])!=nil;
 }
 static BOOL validSuffixes(NSArray *suffixes) {
-    if(![suffixes isKindOfClass:NSArray.class]||!suffixes.count||suffixes.count>100)return NO;
+    if(![suffixes isKindOfClass:NSArray.class]||!suffixes.count||suffixes.count>101)return NO;
     NSPredicate *valid=[NSPredicate predicateWithFormat:@"SELF MATCHES %@",@"([a-z0-9][a-z0-9-]{0,62}\\.)*[a-z0-9][a-z0-9-]{0,62}"];
     for(id name in suffixes)if(![name isKindOfClass:NSString.class]||![valid evaluateWithObject:name])return NO;
     return YES;
@@ -191,7 +191,7 @@ static BOOL validPlan(NSDictionary *p) {
        (p[@"udp"]&&![@[@"",@"all",@"rules"] containsObject:p[@"udp"]])||![p[@"server"] isKindOfClass:NSString.class]||
        ![p[@"interface"] isKindOfClass:NSString.class]||![p[@"interface"] hasPrefix:@"en"]||
        ![p[@"suffixes"] isKindOfClass:NSArray.class]||![p[@"checks"] isKindOfClass:NSArray.class]||
-       ![p[@"checks"] count]||![p[@"suffixes"] count]||[p[@"suffixes"] count]>100)return NO;
+       ![p[@"checks"] count]||![p[@"suffixes"] count]||[p[@"suffixes"] count]>101)return NO;
     struct in_addr addr;
     if(inet_pton(AF_INET,[p[@"server"] UTF8String],&addr)!=1)return NO;
     uint32_t ip=ntohl(addr.s_addr);
@@ -345,12 +345,12 @@ static int attemptLease(BOOL full, BOOL trial, BOOL change, uid_t uid, gid_t gid
         close(out[0]);
         reap(child);
         NSString *detail=[plan isKindOfClass:NSDictionary.class]?plan[@"captureError"]:nil;
-        return fail([detail isKindOfClass:NSString.class]?detail:@"Проверка mTLS, профиля или контрольных подключений не пройдена.");
+        return fail([detail isKindOfClass:NSString.class]?detail:@"Не удалось проверить сеанс или профиль сервера.");
     }
     NSString *ip=plan[@"server"],*nic=plan[@"interface"];
     if(![routeInterface(ip) isEqual:nic]){close(out[0]);reap(child);return fail(@"Маршрут до сервера не совпал с физической сетью.");}
     printf("Сервер %s · исключён через %s · DNS-суффиксов %lu\n",ip.UTF8String,nic.UTF8String,(unsigned long)[plan[@"suffixes"] count]);
-    for(NSString *result in plan[@"checks"])printf("TLS · %s\n",result.UTF8String);
+    for(NSString *result in plan[@"checks"])printf("mTLS · %s\n",result.UTF8String);
     if(!change){close(out[0]);waitpid(child,NULL,0);return 0;}
     NSString *iface=[NSString stringWithUTF8String:dev];
     SCDynamicStoreRef store=SCDynamicStoreCreate(NULL,CFSTR("MultiPassport 2"),NULL,NULL);

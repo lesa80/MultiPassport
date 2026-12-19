@@ -466,7 +466,10 @@ export default function Grid({
           </thead>
           <tbody>{content}</tbody>
         </table>
-        {!data.length && <div className="gridEmpty">{raw.length ? 'Нет совпадений' : empty}</div>}
+        {!data.length && <div className="gridEmpty">{raw.length ? <>
+          Нет совпадений
+          <button type="button" className="link" onClick={()=>{Q('');M('');F({});C(new Set())}}>Очистить поиск и фильтры таблицы</button>
+        </> : empty}</div>}
       </div>
     </div>
   )

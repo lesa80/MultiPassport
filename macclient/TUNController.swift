@@ -121,7 +121,7 @@ struct TUNReport: Decodable {
             switchProblem = ""
         } catch {
             order = GroupOrder(allowed:[],custom:nil)
-            switchProblem = "Не удалось прочитать выбор групп."
+            switchProblem = "Не удалось прочитать выбор подключений."
         }
     }
 
@@ -139,7 +139,7 @@ struct TUNReport: Decodable {
             try switches.saveOrder(next, for:binding)
             order = next
             switchProblem = ""
-        } catch { switchProblem = "Не удалось сохранить порядок групп." }
+        } catch { switchProblem = "Не удалось сохранить порядок подключений." }
     }
 
     func setGroup(_ id: String, enabled: Bool) {
@@ -150,7 +150,7 @@ struct TUNReport: Decodable {
             try switches.save(next, for:binding)
             excluded = next
             switchProblem = ""
-        } catch { switchProblem = "Не удалось сохранить выбор групп." }
+        } catch { switchProblem = "Не удалось сохранить выбор подключений." }
     }
 
     func updatePolicy(_ policy: ClientPolicy) {

@@ -78,7 +78,7 @@ internal class EngineWorker(val engine: Engine) {
 internal enum class ProbeStage(val reason: String) {
     LINK("Не появился интерфейс VPN с DNS туннеля"),
     DNS("Ошибка DNS туннеля"),
-    HTTPS("Ошибка HTTPS контрольного сайта"),
+    SESSION("Не подтверждён сеанс сервера через TUN"),
 }
 
 internal class ProbeFailure(val stage: ProbeStage, cause: Exception? = null) :
@@ -123,7 +123,7 @@ internal class RecoveryHistory {
     private var dnsFailed = false
 
     fun attached() {
-        // A replacement request is consumed by one successful attach, even if HTTPS fails.
+        // A replacement request is consumed by one successful attach, even if session verification fails.
         if (rebuild) dnsFailed = false
         rebuild = false
     }
@@ -137,7 +137,7 @@ internal class RecoveryHistory {
                 if (dnsFailed) brokenTunnel(now)
                 dnsFailed = true
             }
-            ProbeStage.HTTPS -> dnsFailed = false
+            ProbeStage.SESSION -> dnsFailed = false
         }
     }
 

@@ -17,7 +17,7 @@ function defaults(r) {
   if (r.settings) return r.settings
   const info = r.runtime
   let scope = info?.scope || r.mode || 'scoped'
-  if (!r.checks?.length) scope = 'proxy'
+  if (!(r.tun || r.checks?.length)) scope = 'proxy'
   if (scope === 'full' && !r.public) scope = 'scoped'
   return { scope, proxy: info ? !!info.proxyPort : true, recover: info?.recover ?? true, resume: info?.resume ?? true }
 }
@@ -53,9 +53,12 @@ export function ClientSettings({ r, api, refresh, edit }) {
     <Text size="sm" c="dimmed">{r.settings ? 'Сохранено для этого устройства · ' + summary(r.settings)
       : 'Политика ещё не задана. До сохранения действуют настройки клиента.'}</Text>
     <Select label="Режим подключения" allowDeselect={false} value={policy.scope} onChange={scope=>scope && update({scope,udp:scope!=="full" && policy.udp==="all"?"rules":policy.udp})}
-      data={Object.entries(scopes).map(([value,label])=>({value,label,disabled:value!=='proxy' && (!r.checks?.length || (value==='full' && !r.public))}))}/>
-    {(!r.public || !r.checks?.length) && <Text size="sm">
-      Для полного режима нужны контрольные адреса TUN и разрешение на публичный TCP.{' '}
+      data={Object.entries(scopes).map(([value,label])=>({value,label,disabled:value!=='proxy' && (!(r.tun || r.checks?.length) || (value==='full' && !r.public))}))}/>
+    <Text size="sm" c="dimmed">{policy.scope==='proxy'?'Укажите адрес прокси в нужных приложениях.':
+      policy.scope==='full'?'Устройство направляет TCP-трафик через туннель с учётом исключений.':
+      'Туннель обрабатывает выбранные домены. Остальной трафик зависит от настроек устройства.'}</Text>
+    {(!r.public || !(r.tun || r.checks?.length)) && <Text size="sm">
+      Для полного режима разрешите TUN и публичный TCP.{' '}
       <button className="link" onClick={edit}>Изменить права</button>
     </Text>}
     {!proxyOnly && <>
@@ -160,9 +163,10 @@ export function ClientDiagnostics({r, api, refresh, stamp, log, edit}) {
     <button className="link" onClick={log}>Журнал устройства <ArrowRight size={15}/></button>
     {info?.android && <AndroidDiagnostics stats={info.android}/>}
     <section className="runtimeChecks">
-      <div className="clientBar"><h2>Проверка соединения</h2><button className="link" onClick={edit}>Изменить адреса</button></div>
-      <Text size="sm" c="dimmed">{r.checks?.length ? 'Клиент проверит подключение через сервер по правилам устройства.' : 'Контрольные адреса TUN не заданы.'}</Text>
-      <Select mt="sm" label="Протокол проверки" data={choices} value={network} onChange={select} disabled={busy||pending} allowDeselect={false}/>
+      <div className="clientBar"><h2>Проверка сайтов</h2><button className="link" onClick={edit}>Изменить адреса</button></div>
+      <Text size="sm" c="dimmed">{r.checks?.length ? 'Клиент проверит подключение через сервер по правилам устройства.' : 'Для ручной диагностики можно добавить сайты. На новых клиентах они не влияют на подключение.'}</Text>
+      {!canCheck&&r.checks?.length>0&&<Text size="sm" c="dimmed">{r.blocked?'Сначала разблокируйте устройство.':'Подключите устройство к серверу и дождитесь нового отчёта.'}</Text>}
+      <Select mt="sm" label="Протокол проверки"  data={choices} value={network} onChange={select} disabled={busy||pending} allowDeselect={false}/>
       {network.startsWith('udp') && <Text size="xs" c="dimmed">Проверяем ответ на запрос версии QUIC по UDP/443. Сайт может игнорировать запрос. Для проверки HTTPS выберите TCP.</Text>}
       <Button mt="sm" leftSection={<Activity size={16}/>} onClick={run} loading={busy || pending} disabled={!canCheck || r.checked > Date.now()-10000}>
         {pending?'Ждём ответ клиента':'Проверить с устройства'}

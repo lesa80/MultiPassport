@@ -1,5 +1,12 @@
 #!/bin/sh
 case "${1:-}" in
+  enable-network)
+    [ "$(id -u)" != 0 ] || { echo 'Запустите от владельца профиля без sudo.' >&2; exit 1; }
+    exec /usr/bin/sudo /usr/bin/systemctl enable --now "multipassport-network@$(id -u).socket" ;;
+  manage-dns)
+    [ "$(id -u)" != 0 ] || { echo 'Запустите от владельца профиля без sudo.' >&2; exit 1; }
+    exec /usr/bin/sudo /usr/bin/python3 -IB /usr/lib/multipassport/network.py --delegate-dns ;;
+  routes) shift; exec /usr/bin/python3 -IB /usr/lib/multipassport/routes.py "$@" ;;
   update|enable-updates) exec /usr/bin/python3 -IB /usr/lib/multipassport/release_update.py "$@" ;;
 esac
 exec /usr/bin/python3 -IB /usr/lib/multipassport/first_run.py "$@"

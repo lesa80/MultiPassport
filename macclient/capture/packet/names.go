@@ -41,6 +41,9 @@ func (m *Names) Matches(host string) bool {
 	return false
 }
 func (m *Names) Allowed(host string) bool {
+	if reserved(host) {
+		return false
+	}
 	if _, err := device.Address(host + ":443"); err != nil {
 		return false
 	}

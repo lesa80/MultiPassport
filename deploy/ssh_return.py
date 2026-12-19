@@ -30,7 +30,8 @@ def physical(name: str) -> bool:
     return (link / "device").exists() and (link / "type").read_text().strip() == "1"
 
 
-def plan(routes: list, port: int, is_physical=physical) -> list:
+def plan(routes: list, port: int, is_physical=physical, table_id=TABLE, priority=PRIORITY,
+         protocol=PROTOCOL, transport="tcp") -> list:
     main = [r for r in routes if str(r.get("table", "254")) == "254" and "linkdown" not in r.get("flags", [])]
     for route in sorted(main, key=lambda r: r.get("metric", 0)):
         dev = route.get("dev", "")
@@ -44,13 +45,13 @@ def plan(routes: list, port: int, is_physical=physical) -> list:
             source = route.get("prefsrc") or link["prefsrc"]
             if gateway not in subnet or ipaddress.IPv4Address(source) not in subnet:
                 continue
-            table = ("table", TABLE, "protocol", PROTOCOL)
+            table = ("table", table_id, "protocol", protocol)
             # Keep peers on this LAN on-link, including the router's NAT loopback.
             return [
                 ("route", str(subnet), "dev", dev, "scope", "link", *table),
                 ("route", "default", "via", str(gateway), "dev", dev, *table),
-                ("rule", "pref", PRIORITY, "from", source + "/32", "iif", "lo",
-                 "ipproto", "tcp", "sport", str(port), "lookup", TABLE, "protocol", PROTOCOL),
+                ("rule", "pref", priority, "from", source + "/32", "iif", "lo",
+                 "ipproto", transport, "sport", str(port), "lookup", table_id, "protocol", protocol),
             ]
     return []
 

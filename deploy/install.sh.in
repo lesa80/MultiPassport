@@ -9,13 +9,17 @@ fail() { echo "MultiPassport · $*" >&2; exit 1; }
 
 mode=setup
 check=false
+network=false
+updates=false
 options=()
 for arg in "$@"; do
     case "$arg" in
+        --updates) updates=true ;;
+        --network) network=true ;;
         --check) check=true ;;
         --desktop) mode=desktop ;;
         --headless) options+=(--no-install-recommends) ;;
-        --help) echo 'install.sh [--check] [--desktop | --headless]'; exit 0 ;;
+        --help) echo 'install.sh [--check] [--network] [--updates] [--desktop | --headless]'; exit 0 ;;
         *) fail "Неизвестный параметр $arg" ;;
     esac
 done
@@ -31,6 +35,10 @@ dpkg --compare-versions "${VERSION_ID:-0}" ge 22.04 || fail 'Нужна верс
 arch=$(dpkg --print-architecture)
 case "$arch" in amd64|arm64) ;; *) fail "Архитектура $arch не поддерживается." ;; esac
 file="@ASSET_PREFIX@_${arch}.deb"
+enable_helpers() {
+    if "$network"; then /usr/bin/multipassport enable-network; fi
+    if "$updates"; then /usr/bin/multipassport enable-updates; fi
+}
 if ! "$check"; then
     (( EUID != 0 )) || fail 'Запустите команду без sudo под обычным пользователем.'
     [[ -n ${XDG_RUNTIME_DIR:-} ]] && systemctl --user show-environment >/dev/null 2>&1 ||
@@ -40,6 +48,7 @@ if ! "$check"; then
     fi
     current=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$name" 2>/dev/null || true)
     if [[ $current == "installed $version" ]]; then
+        enable_helpers
         if [[ -f "$HOME/.config/multipassport2/listener.env" ]]; then
             echo "MultiPassport $version уже настроен. Состояние службы — multipassport status."
             exit 0
@@ -47,7 +56,7 @@ if ! "$check"; then
         exec /usr/bin/multipassport "$mode"
     fi
     [[ -z $current || $current == config-files\ * ]] ||
-        fail 'Пакет уже установлен. Используйте инструкцию по обновлению, текущая служба не изменена.'
+        fail 'Уже есть другая версия. С rc.2 выполните multipassport update --check. Для rc.1 следуйте инструкции по обновлению DEB.'
     for path in "$HOME/.config/multipassport2" "$HOME/.local/share/multipassport/bin/server" \
         "$HOME/.config/systemd/user/"{multipassport2.service,multipassport2.service.d,multipassport-tray.service,multipassport-panel.socket,multipassport-panel.service}; do
         [[ ! -e $path && ! -L $path ]] || fail "Найдена существующая установка ($path). Изменений нет."
@@ -85,4 +94,5 @@ if "$check"; then exit 0; fi
 chmod 0644 "$tmp/$file"
 chmod 0711 "$tmp"
 sudo apt-get install -y --no-remove "${options[@]}" "$tmp/$file"
+enable_helpers
 /usr/bin/multipassport "$mode"

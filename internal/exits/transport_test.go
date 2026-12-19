@@ -70,7 +70,7 @@ func TestTransportEvidence(t *testing.T) {
 	if _, err := peerDevice([]byte(`[{"dev":"tun8","table":"2022"}]`), []string{"tun8"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (Exit{WiFiOnly: true}).checkUnderlay(context.Background(), []string{"eth0"}, []Link{{Device: "eth0", Physical: true}}, false); err == nil {
+	if _, err := (Exit{WiFiOnly: true}).checkUnderlay(context.Background(), []string{"eth0"}, []Link{{Device: "eth0", Physical: true}}, false, ""); err == nil {
 		t.Fatal("wired accepted")
 	}
 }

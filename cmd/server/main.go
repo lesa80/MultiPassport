@@ -257,7 +257,7 @@ func main() {
 				log.Fatal(err)
 			}
 		}
-		b, err := json.Marshal(cfg.Migrate(names))
+		b, err := json.Marshal(cfg.Migrate(names).Workspace())
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -296,7 +296,7 @@ func main() {
 		return
 	}
 	if *check {
-		log.Printf("Конфигурация корректна. Выходов %d, групп %d.", len(cfg.Exits), len(cfg.Groups))
+		log.Printf("Конфигурация корректна. Интерфейсов %d, подключений %d.", len(cfg.Exits), len(cfg.Groups))
 		return
 	}
 	syscall.Umask(0077)
@@ -356,6 +356,7 @@ func main() {
 			}()
 		}
 	}
+	go panel.maintainNetwork(ctx)
 	healthDone := make(chan struct{})
 	go func() { defer close(healthDone); panel.runHealth(ctx) }()
 	go checkReleases(ctx)

@@ -38,6 +38,7 @@ try {
     status = code
     await page.locator('.quick button[type=submit]').click()
     await page.locator('.answer').getByText('Итог · HTTP '+code,{exact:false}).waitFor()
+    await page.getByText(code===403?/отказал в доступе/:/получен ответ сайта/).waitFor()
     const steps = page.locator('.answer .probeSteps li')
     assert.equal(await steps.count(), 3)
     assert.equal(await page.locator('.answer.bad').count(), code===403 ? 1:0)

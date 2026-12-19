@@ -49,9 +49,9 @@ try {
     const name = pathname === '/' ? '/index.html' : pathname
     return r.fulfill({ path: fileURLToPath(new URL('../cmd/server/static'+name, import.meta.url)) })
   })
-  await page.goto('http://localhost/#settings')
+  await page.goto('http://localhost/#system-routes')
   await page.getByRole('button',{name:/Обратный маршрут SSH/}).click()
-  const card = page.locator('section.box:not(.settingsList)').filter({hasText:'Обратный маршрут SSH'})
+  const card = page.locator('.mantine-Drawer-content section.box').filter({hasText:'Обратный маршрут SSH'})
   const dialog = page.locator('.mantine-Modal-content')
   const button = (element,name) => element.getByRole('button',{name,exact:true})
   async function save(name) {

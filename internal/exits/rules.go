@@ -11,6 +11,7 @@ import (
 
 // Automatic selection is opt-in. Explicit queues keep their original meaning.
 type Rule struct {
+	RuleGroup      string           `json:"ruleGroup,omitempty"`
 	LocalInterface string           `json:"localInterface,omitempty"`
 	AppMatch       *device.AppMatch `json:"appMatch,omitempty"`
 	Protocol       string           `json:"protocol,omitempty"`
@@ -58,6 +59,9 @@ func (c Config) ValidateFallbacks(via string, fallback []string) error {
 }
 
 func (c Config) validateRules() error {
+	if err := c.validateRuleGroups(); err != nil {
+		return err
+	}
 	if len(c.Rules) > 500 {
 		return fmt.Errorf("максимум 500 правил")
 	}

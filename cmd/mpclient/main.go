@@ -144,7 +144,7 @@ func run() error {
 		}
 		fallthrough
 	case "policy":
-		if s.Settings == nil && len(s.Checks) == 0 {
+		if s.Settings == nil && !s.TUNEnabled() {
 			s.Settings = &device.ClientSettings{Scope: "proxy", Proxy: true}
 		}
 		if s.Settings == nil {

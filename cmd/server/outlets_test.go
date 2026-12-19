@@ -16,9 +16,13 @@ func TestDiscoverVPN(t *testing.T) {
 	const units = "ngatetun.service generated -\nsota-connect.service enabled enabled\nAmneziaVPN.service disabled -"
 	const links = `[{"ifname":"lan","linkinfo":{"info_kind":"bridge"}},{"ifname":"tun1","linkinfo":{"info_kind":"tun"}},{"ifname":"tun2","linkinfo":{"info_kind":"tun"}},{"ifname":"wg-home","linkinfo":{"info_kind":"wireguard"}}]`
 	const ips = `[{"ifname":"tun1","addr_info":[{"local":"172.19.0.1"}]}]`
-	got := candidates(units, links, ips, "tun2:tun:connected:NGate VPN Tunnel (tun2)\n", "192.0.2.6")
+	got := candidates(units, links, ips, "tun2:tun:connected:NGate VPN Tunnel (tun2)\ntun1:tun:connected:SOTA\n", "192.0.2.6")
 	if len(got) != 4 || got[0].Device != "tun2" || got[1].Device != "" || got[1].Peer != "192.0.2.6" || got[2].Device != "tun1" || got[3].Device != "wg-home" {
 		t.Fatal(got)
+	}
+	unknown := candidates(units, links, ips, "", "")
+	if unknown[2].Address != "" || unknown[2].Device != "" {
+		t.Fatal("An arbitrary tunnel must not be associated with SOTA")
 	}
 	if len(candidates(units, "", "", "", "")) != 3 || len(candidates("", "", "", "", "")) != 0 {
 		t.Fatal("offline inventory")

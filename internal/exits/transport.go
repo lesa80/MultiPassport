@@ -90,7 +90,7 @@ func (c Config) resolve(ctx context.Context, id string, all []Link) ([]string, [
 	if err != nil {
 		return nil, nil, err
 	}
-	via, err := e.checkUnderlay(ctx, parents, all, true)
+	via, err := e.checkUnderlay(ctx, parents, all, true, c.gatewayTable(id))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -114,7 +114,7 @@ func (c Config) Preflight(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.checkUnderlay(ctx, parents, all, false)
+	_, err = e.checkUnderlay(ctx, parents, all, false, "")
 	return err
 }
 
@@ -149,7 +149,7 @@ func (c Config) CheckPath(ctx context.Context, id string, path []string) error {
 	return nil
 }
 
-func (e Exit) checkUnderlay(ctx context.Context, parents []string, all []Link, connected bool) (string, error) {
+func (e Exit) checkUnderlay(ctx context.Context, parents []string, all []Link, connected bool, expectedTable string) (string, error) {
 	var allowed []string
 	for _, l := range all {
 		if slices.Contains(parents, l.Device) && (!e.WiFiOnly || l.WiFi) {
@@ -163,7 +163,7 @@ func (e Exit) checkUnderlay(ctx context.Context, parents []string, all []Link, c
 		if !connected {
 			return allowed[0], nil
 		}
-		return e.clientPath(ctx, allowed, all)
+		return e.clientPath(ctx, allowed, all, expectedTable)
 	}
 	if e.Peer == "" {
 		if !connected {

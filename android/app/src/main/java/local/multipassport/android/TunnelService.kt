@@ -95,7 +95,7 @@ object Client {
                 ctx.persist(before, after)
                 state.update { it.copy(groups = after) }
             }
-            .onFailure { notices.trySend("Не удалось сохранить выбор групп") }
+            .onFailure { notices.trySend("Не удалось сохранить выбор подключений") }
     }
 }
 
@@ -324,7 +324,7 @@ class TunnelService : VpnService() {
     }
 
     @Suppress("DEPRECATION")
-    private suspend fun verify(name: String): Network {
+    private suspend fun verify(engine: Engine): Network {
         // establish() can return before ConnectivityManager publishes this VPN.
         // Wait for our actual DNS route rather than testing over the old network.
         val cm = connectivity
@@ -354,7 +354,7 @@ class TunnelService : VpnService() {
                 delay(50)
             }
         }
-        if (name.isNotEmpty()) probe(vpn, name)
+        probe(vpn, engine.beginProbe())
         return vpn
     }
 
@@ -405,7 +405,7 @@ class TunnelService : VpnService() {
                     val boundName = worker.call(8000) { attach(e, net.network, history.rebuild) }
                     attachingTunnel = false
                     history.attached()
-                    var vpn = verify(e.probeName())
+                    var vpn = verify(e)
                     android.util.Log.i(
                         "MultiPassport",
                         "TUN ready · fd=${boundName.ifEmpty { "unknown" }} · link=${connectivity.getLinkProperties(vpn)?.interfaceName}",
@@ -456,7 +456,7 @@ class TunnelService : VpnService() {
                                 history.begin("Возврат к локальному адресу", elapsedRealtime())
                                 break
                             }
-                            if (wakeCheck) vpn = verify(e.probeName())
+                            if (wakeCheck) vpn = verify(e)
                             show(Phase.UP, net.label, policy(e))
                         }
                     } finally {
@@ -498,7 +498,6 @@ class TunnelService : VpnService() {
                         ex is WatchTimeout -> "Тайм-аут сетевого модуля"
                         message.contains("DNS") -> "Ошибка DNS"
                         attachingTunnel -> "Подключение TUN"
-                        message.contains("Проверка ") -> "Недоступен контрольный сайт"
                         else -> "Нет связи с сервером"
                     }
                 val now = elapsedRealtime()

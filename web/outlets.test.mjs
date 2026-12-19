@@ -40,3 +40,15 @@ test('manual interface stays standalone and names must be distinct',()=>{
   assert.deepEqual(Object.values(draft.routing.chains).at(-1),[id])
   assert.throws(()=>add({...vpn,name:'авто'}),/уже есть/)
 })
+
+test('adding a connection leaves current queues and rules untouched',()=>{
+  const source={...profile,routing:{...profile.routing,connections:true}}
+  const next={...source,...outletDraft(source,source,'',vpn)}
+  const id=Object.keys(next.groups).find(k=>k!=='default')
+  assert.equal(next.routing.names[id],'SOTA')
+  assert.deepEqual(next.routing.chains[next.groups[id][0]],['direct','sota'])
+  assert.equal(next.routing.defaultGroups,undefined)
+  assert.deepEqual(next.groups.default,source.groups.default)
+  assert.equal(next.rules,source.rules)
+  assert.equal(Object.keys(source.groups).length,1)
+})

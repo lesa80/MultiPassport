@@ -188,3 +188,18 @@ func TestAndroidOwnerCompatibility(t *testing.T) {
 		}
 	}
 }
+
+func TestInternalProbePermission(t *testing.T) {
+	s := device.Session{PublicTCP: true, TUN: true}
+	if validate(s) != nil {
+		t.Fatal("empty list must not block TUN")
+	}
+	s.TUN = false
+	if validate(s) == nil {
+		t.Fatal("proxy-only grant accepted")
+	}
+	s.Checks = []string{"unreachable.invalid:443"}
+	if validate(s) != nil {
+		t.Fatal("legacy profile rejected")
+	}
+}

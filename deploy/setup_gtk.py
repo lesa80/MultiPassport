@@ -64,9 +64,11 @@ def desktop() -> None:
             auto = Gtk.CheckButton(label="Запускать сервер при входе")
             auto.set_active(True)
             pane.add(auto)
+            legacy = Gtk.CheckButton(label="Клиенты macOS до 36 или Android до 16 · добавить правило example.org:443")
+            pane.add(legacy)
             if ctypes.util.find_library("ayatana-appindicator3"):
                 pane.add(tray)
-            status.set_text("Выход через LAN или Wi-Fi. Для проверки добавим example.org:443. "
+            status.set_text("Выход через LAN или Wi-Fi. По умолчанию без правил. "
                             "Внешний доступ включается отдельно для каждого устройства.")
         else:
             status.set_text("Открыть панель на этом компьютере? Остановленный сервер запустится.")
@@ -80,7 +82,7 @@ def desktop() -> None:
         while True:
             window.set_sensitive(False)
             settings = None if configured else (
-                name.get_text(), local.get_active_id(), port.get_value_as_int(), external.get_text(), auto.get_active())
+                name.get_text(), local.get_active_id(), port.get_value_as_int(), external.get_text(), auto.get_active(), legacy.get_active())
             want_tray = tray.get_active()
             status.set_text("Проверяем настройки и запускаем сервер…")
             def apply():
@@ -102,7 +104,8 @@ def desktop() -> None:
                                              text="Сервер запущен")
                     done.format_secondary_text((warning + "\n\n" if warning else "") +
                                                "Выберите «Устройства → Добавить устройство» в панели "
-                                               "и отсканируйте QR-код в клиенте.")
+                                               "и отсканируйте QR-код в клиенте.\n\n"
+                                               "Настройте VPN в разделе «Подключения», а маршруты сервера — в «Системных маршрутах».")
                     done.add_button("Открыть панель", Gtk.ResponseType.OK)
                     answer = done.run()
                     done.destroy()
