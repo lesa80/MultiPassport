@@ -97,7 +97,7 @@ static BOOL precheck(BOOL full) {
         for(NSString *sample in @[@"1.0.0.1",@"192.0.2.1",@"198.18.0.2"]){
             NSString *nic=routeInterface(sample);
             if(![nic hasPrefix:@"en"])
-                return !fail([NSString stringWithFormat:@"Полный режим недоступен · маршрут %@ через %@. Оставьте Amnezia включённой для проверки режима доменов.",sample,nic?:@"неизвестный интерфейс"]);
+                return !fail([NSString stringWithFormat:@"Полный режим недоступен · маршрут %@ через %@. Проверьте активные VPN и маршрут через физическую сеть.",sample,nic?:@"неизвестный интерфейс"]);
         }
     }
     return YES;

@@ -155,8 +155,9 @@ func run() error {
 			Binding      string         `json:"binding"`
 			Groups       []device.Group `json:"groups,omitempty"`
 			DefaultQueue []string       `json:"defaultQueue,omitempty"`
+			QueueOnly    bool           `json:"queueOnly"`
 			QueueGroups  []string       `json:"queueGroups"`
-		}{s.Settings, s.Revision, s.Groups, s.DefaultQueue, s.QueueGroups})
+		}{s.Settings, s.Revision, s.Groups, s.DefaultQueue, s.QueueOnly, s.QueueGroups})
 	case "status":
 		return out.Encode(s)
 	case "check":

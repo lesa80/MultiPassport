@@ -32,7 +32,7 @@ export function ruleOrderText(rule, routing) {
   if (rule.localInterface) return devicePath(rule.localInterface)
   const ids = shared(rule) ? sharedOrder(routing) : groupOrder(rule)
   const path = ids.map((id) => routing.names[id] || id).join(' → ')
-  return shared(rule) ? 'Общая очередь · ' + path : path
+  return shared(rule) ? 'Очередь устройства или общая · ' + path : path
 }
 const sameOrder = (a, b) => a.localInterface===b.localInterface && groupOrder(a).join('/') === groupOrder(b).join('/')
 
@@ -97,14 +97,14 @@ function RuleQueue({ rule, choices, onChange, routing }) {
   return (
     <div className="ruleOrder">
       <Switch
-        label="Использовать общую очередь"
+        label="Использовать очередь устройства или общую"
         checked={inherited}
         onChange={(event) => toggle(event.currentTarget.checked)}
       />
       {inherited ? (
         <>
           <strong>{sharedOrder(routing).map((id) => routing.names[id]).join(' → ')}</strong>
-          <small>Если изменить общую очередь, правило автоматически подхватит новый порядок подключений.</small>
+          <small>Для устройства со своей очередью используется её порядок. Иначе действует общая очередь.</small>
         </>
       ) : (
         <GroupOrder rule={rule} choices={choices} onChange={onChange} />
@@ -221,7 +221,7 @@ export function GroupOrderReview({ before, after }) {
       <b>{changes.some(r=>r.localInterface)?'Изменения маршрутов':'Новый порядок подключений'}</b>
       {changedDefaults && (
         <div>
-          Общая очередь · все устройства
+          Общая очередь · устройства без своего порядка
           <small>
             {sharedOrder(after.routing).map((id) => after.routing.names[id]).join(' → ')}
           </small>
@@ -267,6 +267,7 @@ export default function Rules({ caption, cfg, d, patch, choices, devices, Box, f
   const selectedGroup=Object.hasOwn(cfg.groups,route)?route:null
   const [scope, choose] = useState(focus?.device || (selectedGroup?'*':''))
   const newRule = focus?.rule
+  useEffect(()=>{if(focus?.create)edit(null)},[])
   const [editing, E] = useState(() =>
     focus?.app
       ? {
@@ -330,11 +331,8 @@ export default function Rules({ caption, cfg, d, patch, choices, devices, Box, f
   ]
   const items = all.filter(r=>(scope==='*'||!r.device||r.device===scope) &&
     (!selectedGroup || (!r.localInterface && (shared(r)?sharedOrder(cfg.routing):groupOrder(r)).includes(selectedGroup))))
-  const [defaultDraft, setDefaultDraft] = useState(null)
   const allowed = scope==='*'|| !scope || !!devices[scope]
-  const order = cfg.routing.defaultGroups || [devices[scope] || 'default']
-  const label = (id) => id?.startsWith('@') ? devicePath(id.slice(1)) : id === 'auto' ? 'Общая очередь' : names[id] || id
-  const paths = (id) => (cfg.groups[id]||[]).map(label).join(' / ')
+  const label = (id) => id?.startsWith('@') ? devicePath(id.slice(1)) : id === 'auto' ? 'Очередь устройства или общая' : names[id] || id
   const orderText = (r) => ruleOrderText(r, cfg.routing)
   function edit(i, via = 'default', groupID='') {
     S(null)
@@ -424,7 +422,7 @@ export default function Rules({ caption, cfg, d, patch, choices, devices, Box, f
     {...pathColumn(r=>!!r.localInterface,r=>r.localInterface?deviceMedia[r.localInterface]:orderText(r)),width:228,render:r=><div className="eventPath">
       {pathColumn(r=>!!r.localInterface,r=>r.localInterface?deviceMedia[r.localInterface]:orderText(r)).render(r)}
       <span>{r.localInterface ? orderText(r) : shared(r) ?
-        <button className="link" onClick={()=>setDefaultDraft({via:order[0],fallbackGroups:order.slice(1)})}>Общая очередь</button> :
+        <a className="link" href="#queues">По очереди</a> :
         groupOrder(r).map((id,i)=><React.Fragment key={id}>{i>0?' → ':''}<a className="link" href={'#connections/'+id}>{label(id)}</a></React.Fragment>)}</span>
     </div>},
     { id: 'via', title: 'Подключение', width: 155, hidden:true, filterWhenHidden:true, value: (r) => label(routeKey(r)) },
@@ -488,64 +486,7 @@ export default function Rules({ caption, cfg, d, patch, choices, devices, Box, f
       {selectedGroup && <div className="gridTags">
         <a className="link" href="#rules">Подключение · {label(selectedGroup)} ×</a>
       </div>}
-      <div className="fallback defaultQueue">
-        <div>
-          <b>Если нет подходящего правила</b>
-          {!scope&&<small>Сервер пробует подключения по порядку.</small>}
-          {scope&&scope!=='*'&&<small>Порядок сервера{d.clients?.find(c=>c.id===scope)?.localGroups?' · устройство может изменить его':''}</small>}
-        </div>
-        <div className="defaultSteps">
-          {order.map((id, i) => (
-            <React.Fragment key={id}>
-              {i > 0 && <ChevronRight size={15} />}
-              <span title={paths(id)}>
-                <b>{i + 1}</b>
-                {label(id)}
-              </span>
-            </React.Fragment>
-          ))}
-        </div>
-        <Button
-          size="xs"
-          variant="default"
-          leftSection={<Settings2 size={15} />}
-          onClick={() => setDefaultDraft({ via: order[0], fallbackGroups: order.slice(1) })}
-        >
-          Настроить порядок
-        </Button>
-      </div>
       {!allowed && <Alert color="orange">Для этого устройства разрешены только назначения из правил.</Alert>}
-      <SetupDrawer reviewable
-        title="Общая очередь"
-        opened={!!defaultDraft}
-        onClose={() => setDefaultDraft(null)}
-        size={560}
-      >
-        {defaultDraft && (
-          <div className="stack">
-            <div>
-              Порядок действует для публичного трафика вне правил и для правил с опцией «Использовать общую очередь».
-              {' '}Таких правил в профиле — {all.filter(shared).length}.
-            </div>
-            <GroupOrder defaults={paths} rule={defaultDraft} choices={choices} onChange={setDefaultDraft} />
-            <details><summary>Когда сервер пробует следующее подключение?</summary>
-            <small>
-              Для HTTPS проверяем начало TLS и, если есть резерв, доступность сайта отдельным HEAD / без
-              данных клиента. Для HTTP повторяем только GET и HEAD без тела до первого ответа. Для прочих
-              протоколов проверяем подключение TCP.
-            </small>
-            <small>Для UDP вне правил выберите «По правилам и общей очереди» в настройках устройства. Повторная отправка датаграмм не выполняется.</small></details>
-            <div className="line end">
-              <Button variant="default" onClick={() => setDefaultDraft(null)}>
-                Отмена
-              </Button>
-            </div>
-            <ReviewActions onChoose={review=>{
-              patch({routing:{...cfg.routing,defaultGroups:groupOrder(defaultDraft)}},review,()=>setDefaultDraft(null))
-            }}/>
-          </div>
-        )}
-      </SetupDrawer>
       {!!conflicts.length && (
         <Alert color="red">
           Повторяющихся активных условий — {conflicts.length}.{' '}

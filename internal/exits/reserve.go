@@ -26,8 +26,8 @@ func (c Config) Pair() (Pair, error) {
 		return Pair{}, fmt.Errorf("сначала укажите сеть → VPN, затем ту же сеть → другой VPN → тот же выход")
 	}
 	p := Pair{ID: a[1], Direct: a[0], Via: b[1], Primary: order[0], Reserve: order[1]}
-	if c.Exits[p.Via].Address == "" || c.Exits[p.Via].HTTPProxy != "" {
-		return Pair{}, fmt.Errorf("для резервного транспорта нужен туннель с закреплённым адресом")
+	if c.Exits[p.Via].Address == "" && c.Exits[p.Via].AutoLink == "" || c.Exits[p.Via].HTTPProxy != "" {
+		return Pair{}, fmt.Errorf("для резервного транспорта нужен туннель с автоматической привязкой или закреплённым адресом")
 	}
 	e := c.Exits[p.ID]
 	if !e.VerifyPeerLog || e.Peer == "" || e.TrayExecutable == "" {

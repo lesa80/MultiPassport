@@ -15,14 +15,14 @@ const config = {
   exits: { direct: { type: 'physical' }, sota: { type: 'vpn' }, backup:{type:'vpn',peer:'1.1.1.1',transport:'direct'} },
 }
 const state = {
-  network:{available:true,legacy:{"#dns":"DNS Wi-Fi"},rows:[]},
+  network:{automatic:true,available:true,legacy:{"#dns":"DNS Wi-Fi"},rows:[]},
   sshReturn: {available: true, configured: true, enabled: true, active: true, revision: '0',
     address:'192.168.1.20', interface:'wlan0', gateway:'192.168.1.1', port:22},
   host: 'server', since: Date.now(), revision: 'first', devices: { MacBook: 'default' }, config,
   history: { events: [] }, exits: [{ id: 'direct', devices: ['en0'] }, { id: 'sota' }], dns: {},
 }
 const pin={device:'eth0',source:'192.168.8.55',gateway:'192.168.8.1',mac:'aa:bb:cc:dd:ee:ff',resolvers:['192.168.8.1','192.168.8.2']}
-let changed=false
+let changed=false,dnsBlock='absent'
 const browser = await chromium.launch()
 const page = await browser.newPage()
 const errors = []
@@ -31,6 +31,7 @@ page.setDefaultTimeout(4500)
 try {
   await page.route('**/*', r => {
     const { pathname } = new URL(r.request().url())
+    if (pathname === '/api/route-options')return r.fulfill({json:{dnsBlock}})
     if (pathname === '/api/state') return r.fulfill({ json: state })
     if (pathname === '/api/route-confirm') {
       const {id,action}=r.request().postDataJSON()
@@ -47,7 +48,7 @@ try {
       assert.ok(!bindDNS||['capture','clear'].includes(bindDNS))
       const binding=bindDNS?{locked:false,pin:bindDNS==='capture'?pin:null}:state.network.binding
       const rows=systemRoutes.filter(x=>!x.disabled).map(rule=>({kind:config.exits[rule.exit]?.peer?'peer':rule.kind,
-        device:'eth0',addresses:['192.168.8.1'],waiting:rule.kind==='dns'?'Нет блокировки DNS':''}))
+        device:'eth0',addresses:rule.auto?['8.8.8.8']:['192.168.8.1'],...(rule.auto?{protocol:'udp',port:33445}:{}),waiting:rule.kind==='dns'?'Нет блокировки DNS':''}))
       const guarded=config.systemRoutes?.some(x=>x.kind==='return'&&!x.disabled&&!systemRoutes.some(y=>!y.disabled&&y.port===x.port))
       const planned={available:true,reviewed:'approved',rows,binding,guarded}
       if(apply){
@@ -91,6 +92,10 @@ try {
   await host.fill('https://vpn.example.org')
   assert(await dialog.getByRole('button',{name:'Проверить изменения'}).isDisabled())
   await host.fill('vpn.example.net')
+  assert(await dialog.getByRole('button',{name:'Проверить изменения'}).isDisabled())
+  await page.getByRole('combobox',{name:'Протокол',exact:true}).click()
+  await page.getByRole('option',{name:'TCP'}).click()
+  await page.getByLabel('Порт VPN',{exact:true}).fill('443')
   await check()
   await click('Назад')
   assert.equal(await host.inputValue(),'vpn.example.net')
@@ -103,15 +108,17 @@ try {
   await check()
   await dialog.locator('del').getByText('443').waitFor()
   await apply()
-  await add('Ответы на входящие подключения')
+  await add('Доступ к службе')
   const port=page.getByLabel('Локальный порт',{exact:true})
   assert.equal(await port.inputValue(),'')
+  assert.equal(await dialog.locator('details').count(),0)
+  assert.ok(await dialog.getByRole('button',{name:'Проверить изменения'}).isDisabled())
   await port.fill('22')
   await dialog.getByText(/порт уже обслуживает/).waitFor()
   await port.fill('2222')
   await check()
   await apply()
-  await add('Ответы на входящие подключения')
+  await add('Доступ к службе')
   await port.fill('2222')
   await click('Открыть маршрут')
   await dialog.getByText('Сведения о маршруте').waitFor()
@@ -136,7 +143,24 @@ try {
   state.network.binding={locked:false,pin:null}
   state.sshReturn=null
   await page.reload()
-  await add('Запросы DNS')
+  await click('Добавить маршрут')
+  await dialog.getByText('Доступ к службе',{exact:true}).waitFor()
+  await dialog.getByText('Проверяем блокировку DNS…').waitFor({state:'hidden'})
+  assert.equal(await dialog.getByText('Исключение DNS',{exact:true}).count(),0)
+  await close()
+  dnsBlock='ambiguous'
+  await click('Добавить маршрут')
+  await dialog.getByText(/DNS блокируют несколько фильтров/).waitFor()
+  assert.equal(await dialog.getByText('Исключение DNS',{exact:true}).count(),0)
+  await close()
+  dnsBlock='unknown'
+  await click('Добавить маршрут')
+  await dialog.getByText(/Не удалось проверить блокировку/).waitFor()
+  assert.equal(await dialog.getByText('Исключение DNS',{exact:true}).count(),1)
+  await close()
+  dnsBlock='detected'
+  await add('Исключение DNS')
+  assert.equal(await dialog.locator('details').count(),0)
   await check()
   await dialog.getByText(pin.mac).waitFor()
   assert.equal(state.network.binding.pin,null)
@@ -150,6 +174,7 @@ try {
   await apply()
   assert.deepEqual(config.systemRoutes[2],{kind:'dns',exit:'direct'})
   assert.deepEqual(state.network.binding.pin,pin)
+  dnsBlock='absent'
   await row('В резерве').click()
   await click('Проверить ещё раз')
   await done()
@@ -179,6 +204,28 @@ try {
   await dialog.getByText(/Профиль или привязка изменились/).waitFor()
   assert.equal(await dialog.getByRole('button',{name:'Удалить маршрут'}).count(),0)
   await close()
+  config.exits.test={type:'vpn',autoLink:'unit:sample.service',service:'sample.service',transport:'direct'}
+  config.routing.names.test='Sample'
+  config.systemRoutes=[]
+  state.network.rows=[]
+  await page.reload()
+  await click('Подобрать из подключений')
+  await dialog.getByText(/Подключение Sample/).first().waitFor()
+  await check()
+  await dialog.getByText('UDP · 33445').first().waitFor()
+  await apply()
+  assert(config.systemRoutes.some(r=>r.exit==='test'&&r.auto&&!r.host))
+  await row('8.8.8.8 UDP 33445').click()
+  await click('Изменить маршрут')
+  await dialog.getByRole('combobox',{name:'Как определить шлюз'}).click()
+  await page.getByRole('option',{name:'Вручную'}).click()
+  await host.fill('vpn.example.org')
+  await page.getByRole('combobox',{name:'Протокол',exact:true}).click()
+  await page.getByRole('option',{name:'UDP'}).click()
+  await page.getByLabel('Порт VPN',{exact:true}).fill('33345')
+  await check()
+  await apply()
+  assert(config.systemRoutes.some(r=>r.exit==='test'&&!r.auto&&r.port===33345))
   state.network.available=false
   await page.reload()
   await page.getByText('multipassport enable-network').waitFor()

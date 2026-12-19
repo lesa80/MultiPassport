@@ -35,6 +35,9 @@ type grant struct {
 	App     string `json:"app,omitempty"`
 }
 type enrollment struct {
+	serial                                                                uint64
+	queue                                                                 []string
+	access                                                                *interfaceAccess
 	tun                                                                   bool
 	rulesOnly                                                             []string
 	localGroups                                                           bool
@@ -75,6 +78,14 @@ func (e enrollment) validate(cfg exits.Config) error {
 	}
 	if len(e.Checks) > 8 {
 		return errors.New("слишком много проверок")
+	}
+	for i, id := range e.queue {
+		if cfg.Groups[id] == nil || !e.access.permits(id) || slices.Contains(e.queue[:i], id) || slices.Contains(e.rulesOnly, id) {
+			return fmt.Errorf("%s — проверьте интерфейсы в очереди устройства", e.Device)
+		}
+	}
+	if err := e.access.validate(cfg); err != nil {
+		return err
 	}
 	policy := e.effective(cfg)
 	if len(policy.Grants) == 0 && !e.pending && !(e.managed && e.PublicTCP != "") {
@@ -161,10 +172,14 @@ func (e enrollment) selectProcess(addr, app, network string, identity *device.Ap
 		return grant{}, false
 	}
 	if index >= 0 {
-		return e.Grants[index], true
+		t := e.Grants[index]
+		e.restrict(&t)
+		return t, t.LocalInterface != "" || t.Via != ""
 	}
 	if !protected {
-		return grant{fallback: true, Target: device.Target{Address: addr, Rule: "Остальной " + strings.ToUpper(network[:3])}, Via: e.PublicTCP, FallbackGroups: e.publicFallbacks}, true
+		t := grant{fallback: true, Target: device.Target{Address: addr, Rule: "Остальной " + strings.ToUpper(network[:3])}, Via: e.PublicTCP, FallbackGroups: e.publicFallbacks}
+		e.restrict(&t)
+		return t, t.Via != ""
 	}
 	return grant{}, false
 }
@@ -200,24 +215,25 @@ func (g *gateway) session(c exits.Config) device.Session {
 	s := device.Session{Targets: []device.Target{}, TUN: e.tun, AppIdentities: true, Settings: e.settings, External: e.external, ExternalPanel: e.externalPanel, Checks: e.Checks, PublicTCP: e.PublicTCP != "", Device: e.Device, Revision: e.revision(c)}
 	s.AndroidV3 = true
 	s.DNSFamily = true
+	s.QueueOnly = true
 	policy := e.effective(c)
 	grants := policy.Grants
 	enabled := e.managed && e.localGroups && len(e.Grants) == 0
-	used := map[string]bool{}
-	add := func(first string, rest []string) {
-		if c.Groups[first] != nil {
-			used[first] = true
-		}
-		for _, id := range rest {
-			used[id] = true
-		}
+	// A non-selectable primary tells existing capture workers that toggling
+	// a queue member must not tear down this explicit flow. An empty primary
+	// would make them track the entire queue, including while dialing.
+	pinned := "@rule"
+	for c.Groups[pinned] != nil {
+		pinned += "@"
 	}
-	if enabled {
-		s.AllowPrivate = e.allowPrivate
-		if policy.PublicTCP != "" {
-			add(policy.PublicTCP, policy.publicFallbacks)
-			s.DefaultQueue = append([]string{policy.PublicTCP}, policy.publicFallbacks...)
+	var queued bool
+	if enabled && policy.PublicTCP != "" {
+		fallback := grant{fallback: true, Via: policy.PublicTCP, FallbackGroups: policy.publicFallbacks}
+		e.restrict(&fallback)
+		if fallback.Via != "" {
+			s.DefaultQueue = append([]string{fallback.Via}, fallback.FallbackGroups...)
 		}
+		queued = true
 	}
 	for _, item := range grants {
 		t := item.Target
@@ -231,18 +247,24 @@ func (g *gateway) session(c exits.Config) device.Session {
 				t.App = "#signed"
 			}
 		}
-		if enabled {
-			add(item.Via, item.FallbackGroups)
-			if item.inheritQueue && s.DefaultQueue == nil {
+		// Older clients treat a disabled Primary as permission to bypass
+		// the server (including DNS). Only LocalInterface grants that right.
+		t.Primary = ""
+		if enabled && !item.inheritQueue && t.LocalInterface == "" {
+			t.Primary = pinned
+		}
+		if enabled && !queued && item.inheritQueue {
+			e.restrict(&item)
+			if item.Via != "" {
 				s.DefaultQueue = append([]string{item.Via}, item.FallbackGroups...)
 			}
-			if !item.inheritQueue && c.Groups[item.Via] != nil {
-				t.Primary = item.Via
-			}
+			queued = true
 		}
 		s.Targets = append(s.Targets, t)
 	}
-	for id := range used {
+	// A client may only reorder the interfaces in its actual server order.
+	// Rule-only destinations must not become public exits.
+	for _, id := range s.DefaultQueue {
 		name := id
 		if c.Routing != nil && c.Routing.Names[id] != "" {
 			name = c.Routing.Names[id]
@@ -250,19 +272,11 @@ func (g *gateway) session(c exits.Config) device.Session {
 		s.Groups = append(s.Groups, device.Group{ID: id, Name: name})
 	}
 	sort.Slice(s.Groups, func(i, j int) bool { return s.Groups[i].ID < s.Groups[j].ID })
-	if len(s.DefaultQueue) > 0 {
-		// Only groups already exposed by this device's rules and shared
-		// queue can be moved. Never expose other devices' private groups.
-		s.QueueGroups = make([]string, 0, len(s.Groups))
-		for _, group := range s.Groups {
-			if !slices.Contains(e.rulesOnly, group.ID) {
-				s.QueueGroups = append(s.QueueGroups, group.ID)
-			}
-		}
-		s.DefaultQueue = e.recommended(s.DefaultQueue)
+	if queued {
+		s.QueueGroups = append([]string{}, s.DefaultQueue...)
 	}
 	if len(e.Grants) == 0 {
-		data, _ := json.Marshal([]any{grants, e.tun, e.Checks, policy.PublicTCP, policy.publicFallbacks, s.Groups, s.Targets, s.AllowPrivate, s.DefaultQueue, s.QueueGroups})
+		data, _ := json.Marshal([]any{grants, e.tun, e.Checks, policy.PublicTCP, policy.publicFallbacks, s.Groups, s.Targets, s.AllowPrivate, s.DefaultQueue, s.QueueGroups, s.QueueOnly})
 		s.RulesRevision = fmt.Sprintf("%x", sha256.Sum256(data))
 	}
 	return s
@@ -270,20 +284,14 @@ func (g *gateway) session(c exits.Config) device.Session {
 
 var flowPattern = regexp.MustCompile("^[a-f0-9]{32}$")
 
-// Apply the restriction to inherited orders even for clients that never
-// send preference headers. The input is a fresh copy of the group's IDs.
-func (e enrollment) recommended(order []string) []string {
-	return slices.DeleteFunc(order, func(id string) bool { return slices.Contains(e.rulesOnly, id) })
-}
-
 func (g *gateway) applyQueue(t *grant, cfg exits.Config, queue, skip string) ([]string, int, error) {
 	e := g.profile
-	if queue == "" && len(e.rulesOnly) > 0 && (t.fallback || t.inheritQueue) {
-		order := e.recommended(append([]string{t.Via}, t.FallbackGroups...))
-		if len(order) == 0 {
-			return nil, 403, errors.New("нет разрешённых групп в общей очереди")
-		}
-		t.Via, t.FallbackGroups = order[0], order[1:]
+	e.restrict(t)
+	if t.Via == "" {
+		return nil, 403, errors.New("нет разрешённого интерфейса для запроса")
+	}
+	if !t.fallback && !t.inheritQueue {
+		return nil, 0, nil
 	}
 	if queue != "" || skip != "" {
 		return t.applyPreferences(g.session(cfg), queue, skip)
@@ -297,7 +305,10 @@ func (g *gateway) applyQueue(t *grant, cfg exits.Config, queue, skip string) ([]
 // Apply device preferences only after authorization and rule matching. The
 // device order never replaces an explicit route or expands its permissions.
 func (t *grant) applyPreferences(s device.Session, queue, skip string) ([]string, int, error) {
-	if queue != "" && (t.fallback || t.inheritQueue) {
+	if !t.fallback && !t.inheritQueue {
+		return append([]string{t.Via}, t.FallbackGroups...), 0, nil
+	}
+	if queue != "" {
 		order, err := s.ClientQueue(queue)
 		if err != nil {
 			return nil, 409, err
@@ -321,8 +332,8 @@ func (t *grant) applyPreferences(s device.Session, queue, skip string) ([]string
 }
 
 func (t *grant) excludeGroups(skip map[string]bool) bool {
-	if !t.inheritQueue && !t.fallback && skip[t.Via] {
-		return false
+	if !t.inheritQueue && !t.fallback {
+		return true
 	}
 	var order []string
 	for _, id := range append([]string{t.Via}, t.FallbackGroups...) {
@@ -395,6 +406,9 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		groups, status, err := g.applyQueue(&target, cfg, queue, skip)
+		if target.fallback || target.inheritQueue {
+			g.reportQueue(cfg, target, queue != "" || skip != "", status)
+		}
 		if err != nil {
 			http.Error(w, err.Error(), status)
 			return

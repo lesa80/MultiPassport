@@ -118,9 +118,10 @@ func (e *Engine) Snapshot() string {
 		ServerName, Device, Revision, RulesRevision string
 		Groups                                      []device.Group
 		DefaultQueue, QueueGroups                   []string
+		QueueOnly                                   bool
 		Settings                                    *device.ClientSettings
 		Remote, Panel                               bool
-	}{device.ServerLabel(e.dir), s.Device, s.Revision, s.RulesRevision, s.Groups, s.DefaultQueue, s.QueueGroups, s.Settings, device.ExternalEndpoint(e.client.Endpoint), !device.ExternalEndpoint(e.client.Endpoint) || s.ExternalPanel})
+	}{device.ServerLabel(e.dir), s.Device, s.Revision, s.RulesRevision, s.Groups, s.DefaultQueue, s.QueueGroups, s.QueueOnly, s.Settings, device.ExternalEndpoint(e.client.Endpoint), !device.ExternalEndpoint(e.client.Endpoint) || s.ExternalPanel})
 	return string(data)
 }
 

@@ -12,7 +12,12 @@ import (
 	"strings"
 )
 
-// Chain is ordered from the physical network towards the requested exit.
+// SystemTransport requires a verified service binding without a pinned peer.
+func (e Exit) SystemTransport() bool {
+	return e.Type == "vpn" && strings.HasPrefix(e.AutoLink, "unit:") && validBinding(e.AutoLink) && e.HTTPProxy == "" && e.Peer == "" && !e.VerifyPeerLog && e.GatewayClient == "" && e.TrayExecutable == ""
+}
+
+// Chain starts at the physical network or an automatically routed tunnel.
 // Groups are intentionally not legal transports.
 func (c Config) Chain(id string) ([]string, error) {
 	var path []string
@@ -54,8 +59,8 @@ func (c Config) validateTransports() error {
 			return err
 		}
 		parent := c.Exits[e.Transport]
-		if c.Exits[path[0]].Type != "physical" || e.Type != "vpn" || e.HTTPProxy != "" ||
-			e.Service == "" || (e.Device == "" && e.Address == "" && e.NMConnection == "") ||
+		if (c.Exits[path[0]].Type != "physical" && !c.Exits[path[0]].SystemTransport()) || e.Type != "vpn" || e.HTTPProxy != "" ||
+			e.Service == "" || (e.Device == "" && e.Address == "" && e.NMConnection == "" && e.AutoLink == "") ||
 			(e.WiFiOnly && parent.Type != "physical") || (e.Peer != "" && !validIP(e.Peer)) ||
 			(e.VerifyPeerLog && e.Peer == "") || (e.TrayExecutable != "" && !filepath.IsAbs(e.TrayExecutable)) {
 			return fmt.Errorf("%s: проверьте цепочку, службу и привязку туннеля", id)
@@ -74,6 +79,11 @@ func hop(id, device string, all []Link) string {
 }
 
 func (c Config) resolve(ctx context.Context, id string, all []Link) ([]string, []string, error) {
+	return c.resolveWithParent(ctx, id, all, nil)
+}
+
+// Inventory retains the verified underlay independently of display labels.
+func (c Config) resolveWithParent(ctx context.Context, id string, all []Link, parent *string) ([]string, []string, error) {
 	e := c.Exits[id]
 	if e.Transport == "" {
 		devs, err := e.devices(ctx, all)
@@ -90,9 +100,12 @@ func (c Config) resolve(ctx context.Context, id string, all []Link) ([]string, [
 	if err != nil {
 		return nil, nil, err
 	}
-	via, err := e.checkUnderlay(ctx, parents, all, true, c.gatewayTable(id))
+	via, err := e.checkUnderlay(ctx, parents, all, true, c.gatewayTable(id), c.runtimePins(ctx, id)...)
 	if err != nil {
 		return nil, nil, err
+	}
+	if parent != nil {
+		*parent = via
 	}
 	if len(path) == 0 {
 		path = []string{hop(e.Transport, via, all)}
@@ -149,7 +162,7 @@ func (c Config) CheckPath(ctx context.Context, id string, path []string) error {
 	return nil
 }
 
-func (e Exit) checkUnderlay(ctx context.Context, parents []string, all []Link, connected bool, expectedTable string) (string, error) {
+func (e Exit) checkUnderlay(ctx context.Context, parents []string, all []Link, connected bool, expectedTable string, pins ...gatewayPin) (string, error) {
 	var allowed []string
 	for _, l := range all {
 		if slices.Contains(parents, l.Device) && (!e.WiFiOnly || l.WiFi) {
@@ -175,7 +188,23 @@ func (e Exit) checkUnderlay(ctx context.Context, parents []string, all []Link, c
 		if err != nil {
 			return "", fmt.Errorf("сокеты %s: %w", e.Service, err)
 		}
-		return serviceDevice(string(out), e.Service, allowed, all)
+		dev, err := serviceDevice(string(out), e.Service, allowed, all)
+		if err != nil && e.SystemTransport() {
+			// Some VPNs use only an unconnected UDP socket. Check its route
+			// in the current service invocation, never the default route.
+			if raw, readErr := exec.CommandContext(ctx, "ss", "-Hntuae", "--cgroup").Output(); readErr == nil {
+				if parent := connectedParent(ctx, string(raw), e.Service, all, allowed, pins); parent != "" {
+					return parent, nil
+				}
+				if parent := datagramParent(ctx, string(raw), e.Service, allowed, pins, true); parent != "" {
+					return parent, nil
+				}
+			}
+			if parent := e.verifiedDesktop(ctx, all, allowed, pins, string(out)); parent != "" {
+				return parent, nil
+			}
+		}
+		return dev, err
 	}
 	if connected && e.VerifyPeerLog {
 		// Do not expose peer keys in logs or command output.

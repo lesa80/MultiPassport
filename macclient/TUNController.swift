@@ -9,6 +9,7 @@ struct ClientPolicy: Decodable {
     let groups: [ClientGroup]?
     let defaultQueue: [String]?
     let queueGroups: [String]?
+    var queueOnly: Bool? = nil
     let scope: String
     let recover, proxy, resume: Bool
 }
@@ -108,7 +109,10 @@ struct TUNReport: Decodable {
     }
     @Published private(set) var switchProblem = ""
 
+    @Published private(set) var queueOnly = false
+
     func updateGroups(_ policy: ClientPolicy) {
+        queueOnly = policy.queueOnly == true
         binding = policy.binding ?? ""
         groups = binding.isEmpty ? [] : policy.groups ?? []
         do {

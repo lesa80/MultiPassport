@@ -149,16 +149,16 @@ func TestAppRoutingAndLocalSwitches(t *testing.T) {
 			t.Fatalf("app rule expanded permissions or used fallback: %+v", g)
 		}
 	}
-	check("public.example:443", "Browser", "tcp4", "vpn", true)
+	check("public.example:443", "Browser", "tcp4", "vpn", false)
 	check("public.example:443", "browser", "tcp4", "default", false)
 	check("public.example:443", "Browser", "udp4", "default", false)
-	check("[2001:db8::1]:443", "Browser", "tcp6", "vpn", true)
-	check("1.1.1.1:53", "Browser", "udp4", "vpn", true)
+	check("[2001:db8::1]:443", "Browser", "tcp6", "vpn", false)
+	check("1.1.1.1:53", "Browser", "udp4", "vpn", false)
 	check("10.1.2.3:443", "Browser", "tcp4", "", false)
 	check("mail.example.org:443", "Browser", "tcp4", "", false)
 	check("wiki.corp.example:443", "Browser", "tcp4", "corp", false)
 	check("wiki.corp.example:80", "Browser", "tcp4", "", false)
-	check("download.example.org:443", "Install", "tcp4", "vpn", true)
+	check("download.example.org:443", "Install", "tcp4", "vpn", false)
 	check("download.example.org:443", "Browser", "tcp4", "default", false)
 	settings.UDP = "rules"
 	check("public.example:443", "Browser", "udp4", "", false)
@@ -277,7 +277,7 @@ func TestDeviceSharedQueue(t *testing.T) {
 		Rules:   []exits.Rule{{Match: "wiki.example.org", Via: "corp", FallbackGroups: []string{"direct"}}, {Match: "site.example.org", Via: "auto"}}}
 	g := gateway{profile: registration{ID: "Mac", Public: "direct", LocalGroups: true}.profile()}
 	s := g.session(cfg)
-	if !slices.Equal(s.DefaultQueue, []string{"direct", "vpn"}) {
+	if !s.QueueOnly || !slices.Equal(s.DefaultQueue, []string{"direct", "vpn"}) {
 		t.Fatal(s)
 	}
 	p := g.profile.effective(cfg)
@@ -292,14 +292,14 @@ func TestDeviceSharedQueue(t *testing.T) {
 			}
 		}
 		promoted := grant
-		if _, _, err := g.applyQueue(&promoted, cfg, s.RulesRevision+":0,1", ""); err != nil || promoted.Via != "corp" || !slices.Equal(promoted.FallbackGroups, []string{"direct"}) {
-			t.Fatal("rule group unavailable for shared traffic", promoted, err)
+		if _, _, err := g.applyQueue(&promoted, cfg, s.RulesRevision+":2", ""); err == nil {
+			t.Fatal("interface outside the queue was accepted")
 		}
-		order, _, err := grant.applyPreferences(s, s.RulesRevision+":2,1", s.RulesRevision+":2")
+		order, _, err := grant.applyPreferences(s, s.RulesRevision+":1,0", s.RulesRevision+":1")
 		if err != nil || !slices.Equal(order, []string{"vpn", "direct"}) || grant.Via != "direct" || len(grant.FallbackGroups) != 0 {
 			t.Fatal(order, grant, err)
 		}
-		if _, _, err := grant.applyPreferences(s, s.RulesRevision+":2", s.RulesRevision+":2"); err == nil {
+		if _, _, err := grant.applyPreferences(s, s.RulesRevision+":1", s.RulesRevision+":1"); err == nil {
 			t.Fatal("disabled group leaked into route")
 		}
 		original, _ := p.selectGrant(addr, "Chrome")
@@ -318,7 +318,7 @@ func TestDeviceSharedQueue(t *testing.T) {
 		t.Fatal(locked)
 	}
 	for _, addr := range []string{"site.example.org:443", "other.example.net:443"} {
-		for _, bad := range []string{s.RulesRevision + ":0", locked.RulesRevision + ":0", locked.RulesRevision + ":1,2"} {
+		for _, bad := range []string{s.RulesRevision + ":0", locked.RulesRevision + ":1", locked.RulesRevision + ":1,2"} {
 			target, _ := p.selectGrant(addr, "Chrome")
 			if _, _, err := g.applyQueue(&target, cfg, bad, ""); err == nil {
 				t.Fatal("forbidden group accepted", bad)
@@ -334,15 +334,15 @@ func TestDeviceSharedQueue(t *testing.T) {
 	}
 	g.profile.rulesOnly = []string{"direct", "vpn"}
 	restricted := g.session(cfg)
-	if len(restricted.DefaultQueue) != 0 || !slices.Equal(restricted.QueueGroups, []string{"corp"}) {
+	if len(restricted.DefaultQueue) != 0 || len(restricted.QueueGroups) != 0 {
 		t.Fatal(restricted)
 	}
 	target, _ := p.selectGrant("other.example.net:443", "Chrome")
 	if _, code, _ := g.applyQueue(&target, cfg, "", ""); code != 403 {
 		t.Fatal("empty default accepted")
 	}
-	if _, _, err := g.applyQueue(&target, cfg, restricted.RulesRevision+":0", ""); err != nil || target.Via != "corp" {
-		t.Fatal("valid custom order rejected", err)
+	if _, _, err := g.applyQueue(&target, cfg, restricted.RulesRevision+":0", ""); err == nil {
+		t.Fatal("queue expanded from rule", err)
 	}
 	g.profile.localGroups = false
 	if _, err := g.session(cfg).ClientQueue(s.RulesRevision + ":2"); err == nil {
@@ -367,17 +367,9 @@ func TestDeviceGroupSwitches(t *testing.T) {
 	if len(s.Groups) != 2 || s.Groups[0].Name != "Корпоративная сеть" || s.RulesRevision == old.RulesRevision || s.Revision != old.Revision {
 		t.Fatal(s)
 	}
-	for _, tt := range []struct {
-		addr, app string
-		want      bool
-	}{
-		{"corp.test:80", "curl", true}, {"a.b.corp.test:443", "curl", true}, {"sample.test:443", "curl", false},
-		{"test.corp.test:443", "Browser", false}, {"test.corp.test:443", "curl", true}, {"test.corp.test:80", "Browser", true},
-		{"othercorp.test:443", "Browser", false}, {"example.org:80", "curl", false},
-	} {
-		_, local := s.LocalRule(tt.addr, tt.app, "tcp4", []string{"corp"})
-		if local != tt.want {
-			t.Fatal(tt)
+	for _, addr := range []string{"corp.test:80", "a.b.corp.test:443", "sample.test:443", "test.corp.test:443", "example.org:80"} {
+		if _, local := s.LocalRule(addr, "Browser", "tcp4", []string{"corp", "default"}); local {
+			t.Fatal("queue switch allowed local DNS", addr)
 		}
 	}
 	skip, err := s.Exclusions(s.RulesRevision + ":0")
@@ -391,11 +383,8 @@ func TestDeviceGroupSwitches(t *testing.T) {
 	}
 	policy := g.profile.effective(cfg)
 	primary, _ := policy.selectGrant("x.corp.test:443", "curl")
-	if primary.excludeGroups(skip) {
-		t.Fatal("disabled primary reached server")
-	}
-	if !primary.excludeGroups(map[string]bool{"default": true}) || len(primary.FallbackGroups) > 0 {
-		t.Fatal("disabled reserve")
+	if !primary.excludeGroups(map[string]bool{"default": true, "corp": true}) || primary.Via != "corp" || !slices.Equal(primary.FallbackGroups, []string{"default"}) {
+		t.Fatal("explicit order changed", primary)
 	}
 	for _, addr := range []string{"test.corp.test:443", "example.org:443"} {
 		shared, _ := policy.selectGrant(addr, "Browser")

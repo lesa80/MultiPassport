@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 arch=$1
 case "$arch" in amd64|arm64) ;; *) exit 2 ;; esac
 version=${DEB_VERSION:-2.3.0~preview1}
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(~(rc|preview)[0-9]+)?$ ]] || exit 2
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(~(rc|preview)[0-9]+)?(\+local[0-9]+)?$ ]] || exit 2
 contact=${MP_RELEASE_CONTACT:-maintainers@example.invalid}
 [[ $contact =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "Invalid package contact" >&2; exit 2; }
 dir=$(mktemp -d)
@@ -32,7 +32,7 @@ CONTROL
 install -m755 "build/$arch/"{server,mpctl,mpclient,gateway,peerroute} "$lib/"
 install -m644 tray/{indicator.py,controller.py,vpn_start.py,*.svg} "$lib/tray/"
 install -m644 tray/multipassport-server.svg "$dir/usr/share/icons/hicolor/scalable/apps/"
-install -m644 deploy/{first_run.py,setup_gtk.py,server.example.json,routes.py,ssh_return.py,network.py} "$lib/"
+install -m644 deploy/{first_run.py,setup_gtk.py,server.example.json,routes.py,ssh_return.py,network.py,link_owners.py} "$lib/"
 # Inert templates. Only an explicit routes --apply binds them to a local user.
 install -d "$lib/units"
 install -m644 deploy/multipassport-{gateway.service,peer.socket,peer@.service,ssh-return.service,ssh-return.socket} \
@@ -42,7 +42,7 @@ for name in vpn-start prepare-gateway; do
         "deploy/multipassport-$name.service" > "$units/multipassport-$name.service"
 done
 install -d "$dir/usr/lib/systemd/system"
-install -m644 deploy/multipassport-{update,network}@.{socket,service} "$dir/usr/lib/systemd/system/"
+install -m644 deploy/multipassport-{update,network,links}@.{socket,service} "$dir/usr/lib/systemd/system/"
 install -m644 deploy/{release_update.py,release-public.sha256} "$lib/"
 printf '%s\n' "$version" > "$lib/package-version"
 install -m755 deploy/multipassport "$dir/usr/bin/"

@@ -52,3 +52,18 @@ test('adding a connection leaves current queues and rules untouched',()=>{
   assert.equal(next.rules,source.rules)
   assert.equal(Object.keys(source.groups).length,1)
 })
+
+test('automatic identity survives renumbering without saving the transient address',()=>{
+  const auto={kind:'auto',name:'Example',autoLink:'unit:other.service',physical:true,device:'tun7',address:'10.0.0.2',probe:vpn.probe}
+  const draft=add(auto)
+  const [id]=Object.keys(draft.exitEdits)
+  assert.deepEqual(draft.exitEdits[id],{action:'add',kind:'auto',autoLink:auto.autoLink,physical:true})
+  assert.equal(draft.exits[id].address,undefined)
+  assert.equal(draft.exits[id].device,undefined)
+  assert.deepEqual(Object.values(draft.routing.chains).at(-1),['direct',id])
+  const saved={...draft,exitEdits:{}}
+  const edit=outletDraft(saved,saved,id,{...auto,name:'New',device:'tun8',address:'10.1.0.2'})
+  assert.deepEqual(edit.exitEdits,{})
+  const standalone=add({...auto,physical:false})
+  assert.equal(Object.values(standalone.routing.chains).at(-1).length,1)
+})

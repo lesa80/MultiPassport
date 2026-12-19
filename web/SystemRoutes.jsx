@@ -3,12 +3,12 @@ import React,{useEffect,useRef,useState} from 'react'
 import {Alert,Button,Checkbox,Drawer,Group,NumberInput,Select,Switch,TextInput} from '@mantine/core'
 import {ArrowRight,ChevronRight,CircleCheck,Globe,Plus,Reply,ShieldCheck,Trash2} from 'lucide-react'
 import DNSBinding,{NetworkDetails} from './DNSBinding.jsx'
-import {changeAt,describe,differences,proposals,routeName,routeRows,routeStatus,ruleKey,validHost} from './systemRoutes.mjs'
+import {changeAt,describe,differences,proposals,routeName,routeRows,routeStatus,ruleKey,supportsAuto,validHost} from './systemRoutes.mjs'
 
 const tasks={
   gateway:[ShieldCheck,'Подключение VPN','Выбрать сеть для связи со шлюзом VPN.'],
-  return:[Reply,'Ответы на входящие подключения','Сохранить доступ к SSH или другой службе при включённом VPN.'],
-  dns:[Globe,'Запросы DNS','Разрешить MultiPassport искать адреса сайтов, если VPN блокирует DNS.'],
+  return:[Reply,'Доступ к службе','Если после включения VPN пропадает доступ к SSH или другой службе сервера.'],
+  dns:[Globe,'Исключение DNS','Если VPN блокирует DNS и сайты перестали открываться по имени.'],
 }
 const physical=(cfg,r)=>r?.kind==='dns'&&cfg.exits[r.exit]?.type==='physical'
 const media=(d,row)=>[({wifi:'Wi-Fi',lan:'Ethernet'})[d.media?.[row?.device]],row?.device].filter(Boolean).join(' · ')
@@ -16,7 +16,7 @@ const dnsScope=pin=>pin?'Только сохранённая сеть':'Люба
 function Status({row,preview=false,full=false}){
   const {label,tone,hint}=routeStatus(row,preview)
   return <span className="srStatus"><span className={'srTag '+tone}>{label}</span>
-    {hint&&<small>{full?hint:row?.waiting||hint}</small>}</span>
+    {hint&&<small>{full||row?.directDevice?hint:row?.waiting||hint}</small>}</span>
 }
 function Footer({children}){return <div className="srFooter">{children}</div>}
 function Pair({label,children}){return <div className="srPair"><span>{label}</span><span>{children}</span></div>}
@@ -29,45 +29,62 @@ function Route({d,rule,row,preview=false,children}){
       {reply?'Клиент':dns?'DNS':routeName(d.config,rule.exit)}</div>
     <div className="box srParams">
       {children}
+      {rule.auto&&row?.protocol&&<Pair label="Транспорт">{row.protocol.toUpperCase()} · {row.port}</Pair>}
       {row?.device&&<Pair label="Интерфейс">{media(d,row)}</Pair>}
       {!!row?.addresses?.length&&<Pair label={dns?'DNS':reply?'Роутер':'Адреса шлюза'}>{row.addresses.join(', ')}</Pair>}
       <Pair label={preview?'После применения':'Состояние'}><Status row={row} preview={preview} full/></Pair>
     </div>
   </div>
 }
-function Choose({onPick}){
+function Choose({d,api,onPick}){
+  const [block,setBlock]=useState(null)
+  const cfg=d.config, owned=d.network.legacy||{}, existing=cfg.systemRoutes||[]
+  const canDNS=Object.entries(cfg.exits).some(([id,e])=>!e.httpProxy && !(owned['#dns']&&e.type==='physical') &&
+    !existing.some(r=>r.kind==='dns'&&r.exit===id))
+  const canVPN=Object.entries(cfg.exits).some(([id,e])=>e.type==='vpn'&&!e.httpProxy&&!owned[id]&&
+    !existing.some(r=>r.kind==='gateway'&&r.exit===id&&(r.auto||e.peer)))
+  useEffect(()=>{
+    if(!canDNS)return
+    let active=true
+    api('route-options').then(data=>{if(active)setBlock(data.dnsBlock||'unknown')})
+      .catch(()=>{if(active)setBlock('unknown')})
+    return ()=>{active=false}
+  },[canDNS,api])
+  const available={gateway:canVPN,return:true,dns:canDNS&&['detected','unknown'].includes(block)}
   return <>
     <b>Что нужно настроить?</b>
-    {Object.entries(tasks).map(([key,[Icon,label,why]])=><button key={key} className="outletChoice" onClick={()=>onPick(key)}>
-      <Icon size={20}/><span><b>{label}</b><small>{why}</small></span><ChevronRight size={16}/>
+    {Object.entries(tasks).filter(([key])=>available[key]).map(([key,[Icon,label,why]])=><button key={key} className="outletChoice" onClick={()=>onPick(key)}>
+      <Icon size={20}/><span><b>{label}</b><small>{key==='dns'&&block==='unknown'?'Не удалось проверить блокировку. Используйте только при проблемах с DNS из-за VPN.':why}</small></span><ChevronRight size={16}/>
     </button>)}
-    <small>Для сайтов и приложений используйте раздел «Правила».</small>
+    {canDNS&&!block&&<small role="status">Проверяем блокировку DNS…</small>}
+    {canDNS&&block==='ambiguous'&&<small>DNS блокируют несколько фильтров. Для исключения нужна проверка администратора Linux.</small>}
   </>
 }
 
 function initialFields(d,kind,others,initial){
   const {exits}=d.config, owned=d.network.legacy||{}
-  const eligible=Object.keys(exits).filter(k=>!exits[k].httpProxy && (kind==='gateway'
+  const eligible=Object.keys(exits).filter(k=>!exits[k].httpProxy &&
+    (initial || !others.some(r=>r.kind===kind&&r.exit===k&&(kind==='dns'||r.auto||exits[k].peer))) && (kind==='gateway'
     ? exits[k].type==='vpn'&&!owned[k]
     : !(owned['#dns']&&exits[k].type==='physical')))
   const exit=initial?.exit||eligible.find(k=>!others.some(r=>r.kind===kind&&r.exit===k))||eligible[0]
-  const reserved=d.sshReturn?.enabled&&d.sshReturn.port===22||others.some(r=>r.kind==='return'&&r.protocol==='tcp'&&r.port===22)
   const bind=kind==='dns'&&!initial&&exits[exit]?.type==='physical'&&d.network.binding&&!d.network.binding.pin&&!d.network.binding.locked?'capture':''
-  return {kind,exit,via:initial?.via,host:initial?.host||exits[exit]?.gatewayHost||'',protocol:initial?.protocol||'tcp',
-    port:initial?.port??(kind==='return'?(reserved?'':22):443),bind,eligible,reserved}
+  return {kind,exit,auto:initial?!!initial.auto:kind==='gateway'&&d.network.automatic&&supportsAuto(d.config,exit)&&!others.some(r=>r.kind==='gateway'&&r.exit===exit),via:initial?.via,host:initial?.host||exits[exit]?.gatewayHost||'',protocol:initial?.protocol||(kind==='gateway'&&!exits[exit]?.gatewayHost?'':'tcp'),
+    port:initial?.port??(kind==='gateway'&&exits[exit]?.gatewayHost?443:''),bind,eligible}
 }
 
 function Form({d,fields:f,update,initial,others,back,check,duplicate,busy}){
   const cfg=d.config, exits=cfg.exits, e=exits[f.exit]
   const choices=keys=>keys.map(value=>({value,label:routeName(cfg,value)}))
-  const gateway=f.kind==='gateway',reply=f.kind==='return', custom=gateway&&!e?.peer
-  const parents=Object.keys(exits).filter(k=>k!==f.exit&&!exits[k].httpProxy)
+  const gateway=f.kind==='gateway',reply=f.kind==='return', canAuto=gateway&&d.network.automatic&&supportsAuto(cfg,f.exit), auto=canAuto&&f.auto, custom=gateway&&!e?.peer&&!auto
+  const parents=Object.keys(exits).filter(k=>k!==f.exit&&(exits[k].type==='physical'||initial?.via===k))
   const fixed=e?.transport||others.find(r=>r.kind==='gateway'&&r.exit===f.exit)?.via
   const via=fixed||f.via||parents.find(k=>exits[k].type==='physical')||parents[0]
   const socket=reply||custom
   const rule={kind:f.kind}
   if(initial?.disabled)rule.disabled=true
   if(!reply)rule.exit=f.exit
+  if(auto)rule.auto=true
   if(socket)Object.assign(rule,{protocol:f.protocol,port:f.port})
   if(custom){
     rule.host=f.host.trim()
@@ -77,32 +94,36 @@ function Form({d,fields:f,update,initial,others,back,check,duplicate,busy}){
   const badPort=socket&&(!Number.isInteger(f.port)||f.port<1||f.port>65535)
   const badHost=custom&&!validHost(rule.host)
   const noExit=!reply&&!f.eligible.includes(f.exit)
-  const invalid=badPort||badHost||noExit||(gateway&&!via)
+  const invalid=badPort||(socket&&!f.protocol)||badHost||noExit||(gateway&&!via)
   const ssh=reply&&f.protocol==='tcp'&&d.sshReturn?.enabled&&f.port===d.sshReturn.port
-  const dup=!invalid&&others.find(r=>ruleKey(r,cfg)===ruleKey(rule,cfg))
+  const dup=!invalid&&others.find(r=>ruleKey(r,cfg)===ruleKey(rule,cfg)||gateway&&r.kind==='gateway'&&r.exit===f.exit&&!rule.disabled&&!r.disabled&&(r.auto||auto))
   const disabled=busy||invalid||!!dup||ssh||(!bind&&!changeAt(initial,rule))
   function select(exit){
     const binding=d.network.binding
-    update({exit,via:null,host:exits[exit].gatewayHost||'',bind:!physical(cfg,initial)&&exits[exit].type==='physical'&&binding&&!binding.locked&&!binding.pin?'capture':''})
+    update({exit,auto:supportsAuto(cfg,exit)&&!others.some(r=>r.kind==='gateway'&&r.exit===exit),via:null,host:exits[exit].gatewayHost||'',protocol:exits[exit].gatewayHost?'tcp':'',port:exits[exit].gatewayHost?443:'',bind:!physical(cfg,initial)&&exits[exit].type==='physical'&&binding&&!binding.locked&&!binding.pin?'capture':''})
   }
   return <>
     <b>{tasks[f.kind][1]}</b>
-    {noExit?<Alert>Добавьте подходящее подключение в разделе «Подключения» или проверьте отдельные службы.</Alert>:<>
-      {!reply&&<Select label={gateway?'Какой VPN подключаем':'Чей DNS использовать'} data={choices(f.eligible)} value={f.exit} allowDeselect={false} onChange={select}/>}
+    {noExit?<Alert>Добавьте сеть в разделе «Интерфейсы».</Alert>:<>
+      {!reply&&<Select label={gateway?'Какой VPN подключаем':'DNS какой сети разрешить'} data={choices(f.eligible)} value={f.exit} allowDeselect={false} onChange={select}/>}
       {gateway&&(fixed?<div className="routeReason"><b>Через {routeName(cfg,via)}</b>
         <small>{e.transport?'Путь задан в разделе «Подключения» и меняется вместе с VPN.':'Все шлюзы этого VPN используют один путь.'}</small></div>:
         parents.length?<Select label="Подключаться через" value={via} allowDeselect={false} data={choices(parents)} onChange={via=>update({via})}/>:<Alert>Добавьте сеть для доступа к VPN.</Alert>)}
+      {canAuto&&<Select label="Как определить шлюз" allowDeselect={false} value={auto?'auto':'manual'}
+        data={[{value:'auto',label:'Автоматически'},{value:'manual',label:'Вручную'}]}
+        onChange={mode=>update({auto:mode==='auto'})}/>}
+      {auto&&<small>Сервер определит адрес, протокол и порт подключённого VPN. При смене шлюза маршрут обновится, при кратком отключении сохранится до 10 минут.</small>}
       {gateway&&e.peer&&<p>Адрес из настроек VPN · {e.peer} · UDP. Только системный трафик сервера (UID 0).</p>}
       {custom&&<TextInput label="Адрес шлюза VPN" description="Домен или публичный IPv4 без https:// и порта." placeholder="vpn.example.org" maxLength={253} value={f.host}
         error={f.host&&badHost?'Проверьте адрес шлюза.':''} onChange={ev=>update({host:ev.currentTarget.value})}/>}
-      {reply&&<p>Укажите порт службы на сервере. Для переадресации 9022 → 22 нужен порт 22. Маршрут сам по себе порт не открывает.</p>}
+      {custom&&<small>Укажите протокол и порт сервера из профиля VPN. Порт сайта проверки может отличаться от порта туннеля.</small>}
+      {reply&&<p>Ответы службы пойдут через физическую сеть. Укажите порт, который слушает служба на этом сервере. Проброс порта на роутере настраивается отдельно.</p>}
       {socket&&<Group grow align="start">
-        <Select label="Протокол" data={[{value:'tcp',label:'TCP'},{value:'udp',label:'UDP'}]} value={f.protocol} allowDeselect={false} onChange={protocol=>update({protocol})}/>
+        <Select label="Протокол" placeholder="Выберите" data={[{value:'tcp',label:'TCP'},{value:'udp',label:'UDP'}]} value={f.protocol} allowDeselect={false} onChange={protocol=>update({protocol})}/>
         <NumberInput label={reply?'Локальный порт':'Порт VPN'} min={1} max={65535} clampBehavior="none" allowDecimal={false} allowNegative={false}
           value={f.port} placeholder="1–65535" onChange={port=>update({port})} error={badPort&&f.port!==''?'От 1 до 65535':''}/>
       </Group>}
-      {reply&&f.reserved&&f.protocol==='tcp'&&f.port===''&&<small>Маршрут для SSH на TCP 22 уже есть. Укажите порт другой службы.</small>}
-      {f.kind==='dns'&&<p>Адрес DNS определится при проверке. Исключение действует только для MultiPassport и только при блокировке.</p>}
+      {f.kind==='dns'&&<small>Сервер сам определит DNS этой сети. Исключение действует только для MultiPassport.</small>}
       {physical(cfg,rule)&&!rule.disabled&&<DNSBinding binding={d.network.binding} intent={bind} choose={bind=>update({bind})}/>}
       {ssh&&<Alert color="orange">Этот порт уже обслуживает отдельная служба SSH.</Alert>}
       {dup&&<Alert color="orange">Такой маршрут уже есть. <Button size="compact-sm" variant="subtle" onClick={()=>duplicate(dup)}>Открыть маршрут</Button></Alert>}
@@ -147,16 +168,15 @@ function Review({d,w,back,apply,busy}){
     {bind==='capture'&&<>
       <b>Текущая сеть сервера</b><NetworkDetails pin={checked.binding.pin}/>
       {same?<Alert>Сеть уже сохранена. Менять привязку не нужно.</Alert>:
-        d.network.binding.pin&&<details><summary>Какую сеть заменяем</summary><NetworkDetails pin={d.network.binding.pin}/></details>}
+        d.network.binding.pin&&<><b>Прежняя сеть</b><NetworkDetails pin={d.network.binding.pin}/></>}
     </>}
     {bind==='clear'&&<Alert color="orange" title="Снять привязку DNS?">Исключения смогут действовать в любой физической сети сервера.</Alert>}
     {changes.some(c=>physical(cfg,c.rule))&&<small>{checked.binding?dnsScope(checked.binding.pin):'Проверьте политику Linux'}. DNS этой сети сможет видеть имена запрашиваемых сайтов.</small>}
     <div className="srPassed"><CircleCheck size={17}/>Конфликтов маршрутов не найдено</div>
     {idle&&<Alert color="orange">Есть маршруты, которые пока не смогут работать. Причины указаны в состоянии.</Alert>}
     {checked.guarded&&<Alert color="orange" title="Возможна потеря удалённого доступа">Подготовьте запасной способ входа. На подтверждение доступа будет 60 секунд, затем сервер сам вернёт прежний маршрут.</Alert>}
-    <small>Проверены параметры и план маршрутов. Доступность сайта или службы проверяется отдельно. Изменения затронут весь сервер.</small>
-    <details><summary>Все маршруты после применения · {next.length}</summary>
-      {next.map((r,i)=><Pair key={i} label={describe(cfg,r).title}><Status preview row={rows[i]}/></Pair>)}</details>
+    {next.map((r,i)=>!changes.some(c=>c.rule===r)&&!r.disabled&&rows[i]?.waiting&&rows[i].waiting!=='Нет блокировки DNS'?
+      <Pair key={i} label={describe(cfg,r).title}><Status preview row={rows[i]}/></Pair>:null)}
     <Footer><Button variant="default" disabled={busy} onClick={back}>Назад</Button>
       <Button color={removed?'red':'blue'} disabled={same} loading={busy} onClick={apply}>
         {checked.guarded?'Применить на 60 секунд':removed?'Удалить маршрут':'Сохранить и применить'}
@@ -175,7 +195,7 @@ export default function SystemRoutes({d,api,refresh,dirty,draft,setDraft,openSSH
   const [details,show]=useState(null)
   const w=draft||details
   const rows=routeRows(cfg,original,n)
-  const suggestions=proposals(cfg,owned,original)
+  const suggestions=proposals(cfg,owned,original).filter(r=>!r.auto||n?.automatic)
   const pending=n?.confirmation
   const locked=!n?.available||busy||dirty||!!pending
   const stale=w&&!['done','confirm','rolled'].includes(w.view)&&(w.revision!==d.revision||w.identity!==JSON.stringify(n?.binding))
@@ -252,7 +272,7 @@ export default function SystemRoutes({d,api,refresh,dirty,draft,setDraft,openSSH
   const timedOut=w?.view==='confirm'&&!busy&&(pending?pending.id!==w.confirmation.id:w.verified)
   return <>
     <div className="heading srHeading">
-      <div><h1>Системные маршруты</h1><p>Как сервер подключается к VPN, отвечает на входящие подключения и обращается к DNS.</p></div>
+      <div><h1>Системные маршруты</h1><p>Пути сервера к VPN и локальным службам. Сайты и приложения настраиваются в разделе «Правила».</p></div>
       {!unavailable&&<Button leftSection={<Plus size={16}/>} disabled={locked||original.length>=16} onClick={()=>begin('choose')}>Добавить маршрут</Button>}
     </div>
     {unavailable?<Alert color="orange" title="Нет связи с помощником маршрутов">
@@ -260,6 +280,7 @@ export default function SystemRoutes({d,api,refresh,dirty,draft,setDraft,openSSH
       <code className="srCommand">multipassport enable-network</code>Подтвердите запрос Linux и обновите страницу.
       {n?.failure&&<small>{n.failure}</small>}
     </Alert>:n.failure&&<Alert color="orange" title="Не удалось обновить маршруты">{n.failure}</Alert>}
+    {n?.available&&!n.automatic&&<Alert color="orange">Для автоматического определения шлюзов нужен новый сетевой помощник. После обновления пакета перезапустите его на сервере.</Alert>}
     {dirty&&<Alert>Сначала сохраните или отмените изменения профиля в верхней панели.</Alert>}
     {pending&&<Alert color="orange" title="Временное изменение доступа">В таблице сохранённые настройки. Без подтверждения сервер вернёт их автоматически.
       <Button variant="subtle" onClick={()=>show({view:'confirm',confirmation:pending,verified:true})}>Проверить доступ</Button></Alert>}
@@ -268,7 +289,7 @@ export default function SystemRoutes({d,api,refresh,dirty,draft,setDraft,openSSH
       {original.map((r,i)=>{
         const {title,detail,path}=describe(cfg,r)
         const Icon=tasks[r.kind][0],row=rows[i]
-        const secondary=[media(d,row),r.kind==='dns'&&row?.addresses?.join(', ')].filter(Boolean).join(' · ')
+        const secondary=[media(d,row),r.auto&&row?.protocol&&[row.addresses?.join(', '),row.protocol.toUpperCase(),row.port].join(' '),r.kind==='dns'&&row?.addresses?.join(', ')].filter(Boolean).join(' · ')
         return <button key={i} className={'srRow plain'+(highlight.includes(i)?' srFresh':'')} disabled={busy} onClick={()=>begin('details',i)}>
           <span className="line"><span className="glyph blue"><Icon size={19}/></span>
             <span><b>{title}</b><small>{physical(cfg,r)&&n?.binding?dnsScope(pin):detail}</small></span></span>
@@ -277,18 +298,14 @@ export default function SystemRoutes({d,api,refresh,dirty,draft,setDraft,openSSH
         </button>
       })}
     </section>:!unavailable&&<section className="box srEmpty"><b>Системных маршрутов пока нет</b>
-      <p>Сервер использует настройки Linux. Добавьте маршрут, если VPN мешает работе другой службы.</p>
+      <p>Для VPN с обнаруженной службой можно включить автоматический маршрут. Остальные подключения используют настройки Linux.</p>
       {!!suggestions.length&&<Button disabled={locked} variant="light" onClick={selectBatch}>Подобрать из подключений</Button>}
     </section>}
     {original.length>=16&&<small>Достигнут предел в 16 маршрутов. Чтобы добавить новый, удалите ненужный.</small>}
-    <div className="srIntro"><details><summary>Как читать состояния?</summary>
-      <p>«Активен» означает, что сервер установил маршрут. «В резерве» — исключение DNS потребуется только при блокировке. В ожидании маршрут ещё не работает. Выберите строку, чтобы узнать причину и повторить проверку.</p>
-      <p>Для сайтов и приложений откройте <a href="#rules">«Правила»</a>. Доступность сайта можно проверить в разделе <a href="#tests">«Диагностика»</a>.</p>
-    </details></div>
-    {(!!Object.keys(owned).length||ssh?.available||ssh?.configured)&&<section className="box srLegacy">
+    {(!!Object.keys(owned).length||ssh?.configured)&&<section className="box srLegacy">
       <b>Отдельные службы</b><small>У этих маршрутов свои настройки. Повторно добавлять их не нужно.</small>
       {Object.entries(owned).map(([id,v])=><div key={id}>{id==='#dns'?v:routeName(cfg,id)+' · '+v}</div>)}
-      {(ssh?.available||ssh?.configured)&&<Button variant="default" size="xs" disabled={!!draft||busy||dirty||!!pending} onClick={openSSH}>
+      {ssh?.configured&&<Button variant="default" size="xs" disabled={!!draft||busy||dirty||!!pending} onClick={openSSH}>
         Обратный маршрут SSH · {!ssh.available?'Нет связи':!ssh.configured?'Не настроен':'TCP '+ssh.port+' · '+(ssh.active?'Активен':'Ожидание')}
       </Button>}
     </section>}
@@ -327,7 +344,7 @@ export default function SystemRoutes({d,api,refresh,dirty,draft,setDraft,openSSH
             {!unavailable&&<>
               <Switch label="Использовать маршрут" checked={!rule.disabled} disabled={locked}
                 onChange={()=>{const next={...rule};if(next.disabled)delete next.disabled;else next.disabled=true;single(next)}}/>
-              <small>Выключение и удаление требуют проверки и подтверждения.</small>
+              <small>Выключенный маршрут сохраняется. Linux продолжит выбирать путь по собственным правилам.</small>
               <Button variant="subtle" color="red" leftSection={<Trash2 size={16}/>} disabled={locked} onClick={()=>single(null)}>Удалить маршрут</Button>
               <Footer><Button variant="default" disabled={locked||rule.disabled} loading={busy} onClick={()=>single(rule,'',true)}>Проверить ещё раз</Button>
                 <Button disabled={locked} onClick={()=>form(rule.kind)}>{physical(cfg,rule)?'Настроить DNS':'Изменить маршрут'}</Button></Footer>
@@ -335,7 +352,7 @@ export default function SystemRoutes({d,api,refresh,dirty,draft,setDraft,openSSH
           </>}
          </>:locked&&!busy?<Alert>Проверьте состояние помощника и профиля.</Alert>:
          w.view==='choose'?<>
-           <Choose onPick={form}/>
+           <Choose d={d} api={api} onPick={form}/>
            {!!suggestions.length&&<Button variant="light" onClick={selectBatch}>Добавить из подключений · {suggestions.length}</Button>}
            <Footer><Button variant="default" onClick={close}>Отмена</Button></Footer>
          </>:w.view==='batch'?<>

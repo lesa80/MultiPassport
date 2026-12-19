@@ -40,6 +40,9 @@ type dnsRequest struct {
 }
 
 type networkStatus struct {
+	DNSBlock     string             `json:"dnsBlock,omitempty"`
+	CanPrepare   bool               `json:"canPrepare,omitempty"`
+	Automatic    bool               `json:"automatic"`
 	Confirmation *routeConfirmation `json:"confirmation,omitempty"`
 	Guarded      bool               `json:"guarded,omitempty"`
 	Binding      *dnsBinding        `json:"binding,omitempty"`
@@ -50,13 +53,19 @@ type networkStatus struct {
 	Legacy       map[string]string  `json:"legacy,omitempty"`
 }
 type networkRow struct {
-	Kind      string   `json:"kind"`
-	Device    string   `json:"device"`
-	Addresses []string `json:"addresses"`
-	Waiting   string   `json:"waiting"`
+	DirectDevice string   `json:"directDevice,omitempty"`
+	Prepared     bool     `json:"prepared,omitempty"`
+	Protocol     string   `json:"protocol,omitempty"`
+	Port         int      `json:"port,omitempty"`
+	Kind         string   `json:"kind"`
+	Device       string   `json:"device"`
+	Addresses    []string `json:"addresses"`
+	Waiting      string   `json:"waiting"`
 }
 type networkClient struct {
-	pending  *routeTrial // protected by console.mu, serializes profile and VPN changes
+	known    exits.GatewayMemory // immutable snapshots, guarded by mu
+	changes  chan time.Time      // initialized before serving requests
+	pending  *routeTrial         // protected by console.mu, serializes profile and VPN changes
 	path     string
 	mu       sync.Mutex
 	last     string
@@ -67,6 +76,35 @@ type networkCommand struct {
 	Action   string               `json:"action"`
 	Targets  []exits.SystemTarget `json:"targets"`
 	Reviewed string               `json:"reviewed,omitempty"`
+}
+
+// An automatic selector can be ambiguous while all established service
+// sockets are bound to the configured physical interface. Expose the proof
+// separately. Never turn it into an installed rule or a remembered gateway.
+func (status networkStatus) withDirectPaths(cfg exits.Config, states []exits.State) networkStatus {
+	routes := cfg.ActiveRoutes()
+	if !status.Available || status.Failure != "" || status.Confirmation != nil || len(routes) != len(status.Rows) {
+		return status
+	}
+	status.Rows = slices.Clone(status.Rows)
+	for i, r := range routes {
+		row := &status.Rows[i]
+		e := cfg.Exits[r.Exit]
+		if !r.Auto || r.Kind != "gateway" || !e.SystemTransport() || cfg.Exits[e.Transport].Type != "physical" ||
+			row.Kind != "gateway" || row.Prepared || row.Waiting != "Шлюз VPN не определён" || len(row.Addresses) != 0 || row.Port != 0 || row.Device != "" {
+			continue
+		}
+		for _, s := range states {
+			if s.ID != r.Exit || s.Error != "" || len(s.Devices) != 1 || s.LinkIndex <= 0 || s.ParentDevice == "" {
+				continue
+			}
+			if o := s.Observed; o != nil && (o.Mismatch || o.Parent != s.ParentDevice || o.Device != s.Devices[0]) {
+				continue
+			}
+			row.DirectDevice = s.ParentDevice
+		}
+	}
+	return status
 }
 
 func (n *networkClient) send(ctx context.Context, q networkCommand) (networkStatus, error) {
@@ -82,13 +120,14 @@ func (n *networkClient) send(ctx context.Context, q networkCommand) (networkStat
 	}
 	defer conn.Close()
 	timeout := 10 * time.Second
-	if q.Action == "status" {
+	readOnly := q.Action == "status" || q.Action == "dnsStatus"
+	if readOnly {
 		timeout = 2 * time.Second
 	}
 	conn.SetDeadline(time.Now().Add(timeout))
 	var body any = q
-	if q.Action == "status" {
-		body = map[string]string{"action": "status"}
+	if readOnly {
+		body = map[string]string{"action": q.Action}
 	}
 	if json.NewEncoder(conn).Encode(body) != nil || json.NewDecoder(io.LimitReader(conn, 32768)).Decode(&s) != nil {
 		return s, errors.New("нет ответа помощника системных маршрутов")
@@ -96,7 +135,7 @@ func (n *networkClient) send(ctx context.Context, q networkCommand) (networkStat
 	if s.Failure != "" {
 		return s, errors.New(s.Failure)
 	}
-	if q.Action != "status" && (!revisionPattern.MatchString(s.Reviewed) || len(s.Rows) != len(q.Targets)) {
+	if !readOnly && (!revisionPattern.MatchString(s.Reviewed) || len(s.Rows) != len(q.Targets)) {
 		return s, errors.New("неверный ответ сетевой службы")
 	}
 	s.Available = true
@@ -174,7 +213,10 @@ func (c *console) networkTargets(ctx context.Context, cfg exits.Config) ([]exits
 			}
 		}
 	}
-	targets, err := cfg.SystemTargets(ctx)
+	c.network.mu.Lock()
+	known := c.network.known
+	c.network.mu.Unlock()
+	targets, err := cfg.SystemTargetsForReconnect(ctx, known)
 	if err == nil {
 		c.network.mu.Lock()
 		defer c.network.mu.Unlock()
@@ -262,8 +304,16 @@ func (c *console) changeNetwork(ctx context.Context, ch changes) (networkStatus,
 		return empty, errors.New("профиль изменился или идёт проверка VPN. Обновите страницу")
 	}
 	cfg.SystemRoutes = slices.Clone(*ch.SystemRoutes)
+	if len(cfg.SystemRoutes) > 0 {
+		cfg.FirstRun = false
+	}
 	if err = cfg.ValidateSystemRoutes(); err != nil {
 		return empty, err
+	}
+	for _, r := range cfg.ActiveRoutes() {
+		if r.Kind == "gateway" && cfg.Exits[r.Via].Type == "vpn" && !slices.Contains(c.cfg.SystemRoutes, r) {
+			return empty, errors.New("для шлюза выберите физическую сеть. Резерв настраивается в интерфейсах")
+		}
 	}
 	if err = checkPair(cfg, c.peerID); err != nil {
 		return empty, err
@@ -355,6 +405,7 @@ func (c *console) changeNetwork(ctx context.Context, ch changes) (networkStatus,
 		result.Confirmation = &p.info
 	} else {
 		c.cfg = cfg
+		c.network.wake()
 	}
 	c.network.mu.Lock()
 	c.network.last = ""
@@ -367,12 +418,14 @@ type routeConfirmation struct {
 	Until int64  `json:"until"`
 }
 type routeTrial struct {
-	info       routeConfirmation
-	timer      *time.Timer
-	cfg        exits.Config
-	orig, data []byte
-	lock       *os.File
-	result     networkStatus
+	setupDigest  string
+	setup, ready bool
+	info         routeConfirmation
+	timer        *time.Timer
+	cfg          exits.Config
+	orig, data   []byte
+	lock         *os.File
+	result       networkStatus
 }
 type routeDecision struct {
 	ID     string `json:"id"`
@@ -386,8 +439,12 @@ func (c *console) finishRoutes(q routeDecision) (networkStatus, error) {
 	if p == nil || q.ID != p.info.ID || (q.Action != "confirm" && q.Action != "rollback") {
 		return networkStatus{}, errors.New("временная проверка завершена. Обновите состояние маршрутов")
 	}
+	if p.setup && q.Action == "confirm" && !p.ready {
+		return networkStatus{}, errors.New("проверка ещё не завершена")
+	}
 	p.timer.Stop()
 	c.network.pending = nil
+	defer c.network.wake()
 	defer p.lock.Close()
 	var err error
 	if q.Action == "confirm" {
@@ -396,6 +453,19 @@ func (c *console) finishRoutes(q routeDecision) (networkStatus, error) {
 		if err == nil && (!bytes.Equal(p.orig, current) || time.Now().UnixMilli() >= p.info.Until) {
 			err = errors.New("истекло время проверки или изменился профиль")
 		}
+		if err == nil && p.setup {
+			err = validateDevices(p.cfg, c.devices)
+			if err == nil && p.setupDigest != "" {
+				var checked networkStatus
+				checked, err = c.networkSync(context.Background(), p.cfg, true, "")
+				if err == nil && (checked.Reviewed != p.setupDigest || time.Now().UnixMilli() >= p.info.Until) {
+					err = errors.New("сеть изменилась. Повторите проверку маршрутов")
+				}
+			}
+		}
+		if err == nil && p.setup {
+			err = writeAtomic(c.path+".bak", p.orig)
+		}
 		if err == nil {
 			err = writeAtomic(c.path, p.data)
 		}
@@ -403,6 +473,9 @@ func (c *console) finishRoutes(q routeDecision) (networkStatus, error) {
 			c.cfg = p.cfg
 			return p.result, nil
 		}
+	}
+	if p.setup && len(p.cfg.SystemRoutes) == 0 {
+		return networkStatus{}, err
 	}
 	result, back := c.networkSync(context.Background(), c.cfg, false, "")
 	if back != nil {
@@ -418,50 +491,135 @@ func networkPeer(cfg exits.Config, id string) bool {
 }
 
 func (c *console) maintainNetwork(ctx context.Context) {
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	for {
+	changes := c.network.changes
+	go watchNetwork(ctx, changes)
+	scheduleNetwork(ctx, changes, func(trigger time.Time) bool {
+		return c.reconcileNetwork(ctx, trigger)
+	})
+}
+
+func (c *console) reconcileNetwork(ctx context.Context, trigger time.Time) bool {
+	c.mu.RLock()
+	cfg := c.cfg
+	trial := c.trial != nil
+	if trial {
+		cfg = *c.trial
+	}
+	pending := c.network.pending != nil
+	c.mu.RUnlock()
+	if pending {
+		return false
+	}
+	var status networkStatus
+	var targets []exits.SystemTarget
+	var err error
+	waiting := false
+	if len(cfg.SystemRoutes) > 0 {
+		// Resolve outside the forwarding lock. Never overwrite a temporary trial.
+		targets, err = c.networkTargets(ctx, cfg)
 		c.mu.RLock()
-		cfg := c.cfg
+		current := c.cfg
 		if c.trial != nil {
-			cfg = *c.trial
+			current = *c.trial
 		}
-		c.mu.RUnlock()
-		if len(cfg.SystemRoutes) > 0 {
-			// Resolve without holding the forwarding path's lock. Serialize the
-			// actual lease update with writes and discard stale snapshots.
-			targets, err := c.networkTargets(ctx, cfg)
-			c.mu.RLock()
-			current := c.cfg
-			if c.trial != nil {
-				current = *c.trial
-			}
-			if c.network.pending == nil && current.Revision() == cfg.Revision() && ctx.Err() == nil {
-				if err == nil {
-					_, err = c.network.send(ctx, networkCommand{Action: "apply", Targets: targets})
-				}
-				c.network.mu.Lock()
-				c.network.last = ""
-				if err == nil {
-					c.network.verified = make(map[exits.SystemRoute]exits.SystemTarget)
-					active := cfg.ActiveRoutes()
-					for i, t := range targets {
-						if t.Kind == "gateway" && len(t.Addresses) > 0 {
-							c.network.verified[active[i]] = t
-						}
-					}
-				}
-				if err != nil {
-					c.network.last = err.Error()
-				}
-				c.network.mu.Unlock()
-			}
+		if c.network.pending != nil || trial != (c.trial != nil) || current.Revision() != cfg.Revision() || ctx.Err() != nil {
 			c.mu.RUnlock()
+			return true
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+		if err == nil {
+			status, err = c.network.send(ctx, networkCommand{Action: "apply", Targets: targets})
+		}
+		c.network.mu.Lock()
+		c.network.last = ""
+		if err == nil {
+			c.network.verified = make(map[exits.SystemRoute]exits.SystemTarget)
+			active := cfg.ActiveRoutes()
+			for i, t := range targets {
+				if !active[i].Auto && t.Kind == "gateway" && len(t.Addresses) > 0 {
+					c.network.verified[active[i]] = t
+				}
+			}
+		} else {
+			c.network.last = err.Error()
+			waiting = true
+		}
+		c.network.mu.Unlock()
+		c.mu.RUnlock()
+	}
+	if trial || ctx.Err() != nil {
+		return waiting
+	}
+	c.recovery.system(cfg.ActiveRoutes(), status, err)
+	hasVPN := false
+	for _, e := range cfg.Exits {
+		if e.Type == "vpn" {
+			hasVPN = true
+			break
 		}
 	}
+	if !hasVPN {
+		c.network.mu.Lock()
+		c.network.known = nil
+		c.network.mu.Unlock()
+		c.recovery.observe(ctx, nil, trigger, c.probe)
+		return waiting
+	}
+	scan, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	states, lookupErr := cfg.Inventory(scan)
+	if lookupErr != nil || scan.Err() != nil {
+		return true
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.trial != nil || c.network.pending != nil || c.cfg.Revision() != cfg.Revision() {
+		return true
+	}
+	if err == nil {
+		c.network.recordGateways(cfg, targets, status, states)
+	}
+	return c.recovery.observe(ctx, routeSamples(cfg, states, status, err), trigger, c.probe) || waiting
+}
+
+// Adopt only new direct service bindings. Unrelated saves must never turn an
+// existing installation into automatic mode or resurrect a deleted rule.
+func updateAutomaticRoutes(cfg *exits.Config, before exits.Config, available func() bool) {
+	eligible := func(id string) bool {
+		e := cfg.Exits[id]
+		return e.SystemTransport() && e.Service != "" && cfg.Exits[e.Transport].Type == "physical"
+	}
+	cfg.SystemRoutes = slices.DeleteFunc(cfg.SystemRoutes, func(r exits.SystemRoute) bool { return r.Auto && !eligible(r.Exit) })
+	var add []string
+	for id := range cfg.Exits {
+		if !eligible(id) || before.Exits[id].Transport != "" {
+			continue
+		}
+		if !slices.ContainsFunc(cfg.SystemRoutes, func(r exits.SystemRoute) bool { return r.Kind == "gateway" && r.Exit == id }) {
+			add = append(add, id)
+		}
+	}
+	if len(add) == 0 || !available() {
+		return
+	}
+	slices.Sort(add)
+	for _, id := range add {
+		cfg.SystemRoutes = append(cfg.SystemRoutes, exits.SystemRoute{Kind: "gateway", Exit: id, Auto: true})
+	}
+}
+
+func (n *networkClient) recordGateways(cfg exits.Config, targets []exits.SystemTarget, status networkStatus, states []exits.State) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !status.CanPrepare || len(status.Rows) != len(targets) {
+		n.known = nil
+		return
+	}
+	confirmed := slices.Clone(targets)
+	for i, t := range targets {
+		row := status.Rows[i]
+		if row.Waiting != "" || row.Kind != t.Kind || row.Device != t.Device || row.Prepared != t.Prepared || row.Protocol != t.Protocol || row.Port != t.Port || !slices.Equal(row.Addresses, t.Addresses) {
+			confirmed[i] = exits.SystemTarget{}
+		}
+	}
+	n.known = cfg.ConfirmGateways(n.known, confirmed, states, time.Now())
 }

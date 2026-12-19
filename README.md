@@ -1,10 +1,14 @@
 # MultiPassport
 
+In rc.4, open **Помощь** in any panel section to view the corresponding built-in guide in a new tab. Add a device without a routing diagram. Manage the shared queue and per-device overrides under **Queues**. Disabling a queue entry preserves explicit routes and their fallback order. See the [setup guide](docs/setup.ru.md).
+
+The server detects live VPN gateways for new systemd-bound tunnels using a physical uplink. Review detected addresses in **Системные маршруты**, enter a gateway manually or disable the route. Existing profiles retain their routing settings.
+
 [Русская документация](README.ru.md) · [macOS](macclient/README.md) · [Android](android/README.md) · [Security](SECURITY.md)
 
 MultiPassport routes traffic from a Mac or an Android phone through a Linux server you control. Optionally install VPN software on the server and assign destinations or applications to ordered connections. Clients can also keep selected traffic on the device.
 
-**Status** • Pre-release source tree. This tree targets server 2.3.0, macOS build 36 and Android build 16. The server candidate is v2.3.0-rc.3. Both clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. Private signing keys and production VPN profiles are excluded.
+**Status** • Pre-release source tree. This tree targets server 2.3.0, macOS build 37 and Android build 17. The server candidate is v2.3.0-rc.4. Both clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. Private signing keys and production VPN profiles are excluded.
 
 ![Server connection map with three exits and seven example destinations](docs/images/console.png)
 
@@ -24,7 +28,7 @@ flowchart LR
 
 macOS build 35 and Android build 15 verify tunnel DNS and an authenticated session without contacting a public website. Older clients still require a reachable check target. Keep their settings until you upgrade.
 
-Server rc.3 combines transport settings under **Connections**. A VPN can use another VPN as its transport. A rule can instead list alternative connections in order, follow the shared queue, or use the device network. Group rules within a single device or global scope to edit their route together. Removing a group keeps its members and their routes.
+In **Интерфейсы**, review how each VPN reaches its gateway. In **Правила**, choose explicit interfaces, use the device queue (which inherits the shared queue by default), or route directly from the device. Group rules within a single device or global scope to edit their route together. Removing a group keeps its members and their routes.
 
 The editor preserves existing IDs, priorities, client bindings and queues. Keep the original profile for rollback to rc.2. Use `server -export-routing -config exits.json` to preview the migrated JSON in a separate file before switching.
 
@@ -32,17 +36,17 @@ A clean installation of rc.3 has no destination rules. To use the shared queue, 
 
 ## Ubuntu and Pop!_OS
 
-Open the [server release candidate](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.3) and copy one command from its release notes. Run it in Bash as the service user on Ubuntu or Pop!_OS 22.04+ (amd64 or arm64). Choose `--desktop` for the graphical wizard, `--headless` for SSH or `--check` to verify the download without installing. The installer verifies the signed manifest and matching DEB before requesting sudo. LAN or Wi-Fi is sufficient.
+Open the [server release candidate](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.4) and copy one command from its release notes. Run it in Bash as the service user on Ubuntu or Pop!_OS 22.04+ (amd64 or arm64). Choose `--desktop` for the graphical wizard, `--headless` for SSH or `--check` to verify the download without installing. The installer verifies the signed manifest and matching DEB before requesting sudo. LAN or Wi-Fi is sufficient.
 
 To build from source, create a local DEB on Linux with `make deb`. See the [setup guide](docs/setup.ru.md) for prerequisites, independent verification, first pairing and upgrades. Maintainers can [prepare a draft](docs/server-release.ru.md) separately.
 
-In rc.3, open **Подключения → Добавить подключение** to discover installed VPN services or bind a tunnel by interface name or IPv4. The DEB includes optional routing helpers and desktop VPN startup. Run `multipassport enable-network` once as the service owner, then review VPN endpoint routes, service replies and DNS exceptions in **Системные маршруты**. Existing dedicated services remain independent. See [VPN setup](README.ru.md#как-добавить-vpn) and [system routes](docs/setup.ru.md#системные-маршруты-и-vpn).
+In rc.4, **Интерфейсы → Добавить подключение** lists live tunnels. Link a tunnel to its Linux service or a saved NetworkManager profile to follow address and interface changes. Fixed interface names and local IPv4 addresses remain available. The DEB includes optional routing helpers and desktop VPN startup. Run `multipassport enable-network` once as the service owner, then review VPN endpoint routes, service replies and DNS exceptions in **Системные маршруты**. Existing dedicated services remain independent. See [VPN setup](README.ru.md#как-добавить-vpn) and [system routes](docs/setup.ru.md#системные-маршруты-и-vpn).
 
 For DEB installations from rc.2, use `multipassport update --check` or **Настройки → О сервере**. See the [upgrade guide](docs/setup.ru.md#обновление-из-github-releases-с-rc2) for first-time authorization and recovery.
 
 ## Client installers
 
-[macOS 15+ · Apple Silicon · Preview 36](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-36) · [Android 10+ · ARM64 · APK 16](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-16)
+[macOS 15+ · Apple Silicon · Preview 37](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-37) · [Android 10+ · ARM64 · APK 17](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-17)
 
 The Mac preview includes a detached project signature for the checksum manifest. It has no Apple Developer ID signature or notarization. macOS may block installation. Android uses the permanent release certificate. Before moving from a pilot build, arrange a new invitation and keep another way to access the server.
 
@@ -62,7 +66,7 @@ make server
 ./deploy/install-server.sh --check
 ```
 
-The default example has a single physical exit. The separate [VPN example](deploy/vpn.example.json) uses placeholders. Replace the gateway, tunnel endpoints, probes and service names before use.
+The default example has a single physical exit. The separate [VPN example](deploy/vpn.example.json) uses placeholders. Replace the sample interface names and probe URLs before use.
 
 For a fresh installation, run the following as the same user. The installer refuses to replace existing server files or configuration.
 

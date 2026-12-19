@@ -15,6 +15,7 @@ data class Choices(
     val custom: List<String>? = null,
     val disabled: Set<String> = emptySet(),
     val revision: String = "",
+    val queueOnly: Boolean = false,
 ) {
     val queue
         get() = (custom ?: defaults).distinct().filter { it in allowed }
@@ -59,6 +60,7 @@ fun Context.choices(s: JSONObject): Choices {
         entry?.optJSONArray("queue")?.strings(),
         entry?.optJSONArray("disabled").strings().intersect(ids),
         rev,
+        s.optBoolean("QueueOnly", false),
     )
 }
 

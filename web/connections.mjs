@@ -6,7 +6,7 @@ export const routeText=(cfg,id)=>pathsOf(cfg,id).map(row=>row.map(k=>cfg.routing
 const uses=(rule,id)=>rule.via===id || rule.fallbackGroups?.includes(id)
 export function referenced(cfg,id,d) {
   return id==='default'||cfg.routing.defaultGroups?.includes(id)||Object.values(d.devices||{}).includes(id)||
-    d.clients?.some(c=>c.rulesOnly?.includes(id))||cfg.rules.some(r=>uses(r,id))||
+    d.clients?.some(c=>c.deviceQueue?.includes(id)||c.rulesOnly?.includes(id)||c.interfaceAccess?.queue?.includes(id)||c.interfaceAccess?.rulesOnly?.includes(id))||cfg.rules.some(r=>uses(r,id))||
     Object.values(cfg.routing.ruleGroups||{}).some(g=>uses(g,id))
 }
 
@@ -30,7 +30,7 @@ export function connectionEdit(cfg,id,form,d){
   const primary=keys[0],old=chains[primary]
   if(form.reserve){
     if(routing.failover && routing.failover!==id)throw Error('Резервный транспорт уже используется другим VPN')
-    if(steps.length!==2||!cfg.exits[form.reserve]?.address||form.reserve===steps[1]||!managedPeer(cfg,d,steps[1]))throw Error('Проверьте основной и резервный транспорты')
+    if(steps.length!==2||!(cfg.exits[form.reserve]?.address||cfg.exits[form.reserve]?.autoLink)||form.reserve===steps[1]||!managedPeer(cfg,d,steps[1]))throw Error('Проверьте основной и резервный транспорты')
     const backup=routing.failover===id?keys[1]:'path-'+crypto.randomUUID()
     groups[id]=[primary,backup]
     chains[backup]=[steps[0],form.reserve,steps[1]]
@@ -61,6 +61,16 @@ export function connectionEdit(cfg,id,form,d){
         chains[key]=next
       }
     }
+  }
+  if(form.bind && steps.length>1){
+    const target=steps.at(-1)
+    const autoLink='unit:'+form.bind
+    const entry={...cfg.exits[target],autoLink}
+    delete entry.device
+    delete entry.address
+    const action=cfg.exitEdits?.[target]?.action==='add'?'add':'update'
+    return {routing,groups,exits:{...cfg.exits,[target]:entry},
+      exitEdits:{...cfg.exitEdits,[target]:{kind:'auto',autoLink,action,physical:false}}}
   }
   return {routing,groups}
 }

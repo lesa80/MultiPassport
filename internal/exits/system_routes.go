@@ -6,10 +6,12 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"time"
 )
 
 // A profile contains intent only. Never persist a detected device or DNS answer.
 type SystemRoute struct {
+	Auto     bool   `json:"auto,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"`
 	Kind     string `json:"kind"`
 	Exit     string `json:"exit,omitempty"`
@@ -21,6 +23,7 @@ type SystemRoute struct {
 
 // SystemTarget is a short-lived, independently checked input to the helper.
 type SystemTarget struct {
+	Prepared   bool     `json:"prepared,omitempty"`
 	LinkKey    string   `json:"-"`
 	PendingDNS bool     `json:"pendingDNS,omitempty"`
 	Kind       string   `json:"kind"`
@@ -40,7 +43,11 @@ func (c Config) ValidateSystemRoutes() error {
 	for id, e := range c.Exits {
 		parents[id] = e.Transport
 	}
+	automatic := map[string]bool{}
 	for i, r := range c.SystemRoutes {
+		if r.Auto && r.Kind != "gateway" {
+			return fmt.Errorf("автоматическое определение доступно для шлюзов VPN")
+		}
 		validPort := (r.Protocol == "tcp" || r.Protocol == "udp") && r.Port > 0 && r.Port <= 65535
 		key := ""
 		switch r.Kind {
@@ -55,6 +62,18 @@ func (c Config) ValidateSystemRoutes() error {
 		case "gateway":
 			e := c.Exits[r.Exit]
 			if e.Type != "vpn" || e.HTTPProxy != "" {
+				break
+			}
+			if !r.Disabled {
+				if prev, seen := automatic[r.Exit]; seen && (r.Auto || prev) {
+					return fmt.Errorf("выберите автоматический или ручной маршрут для одного VPN")
+				}
+				automatic[r.Exit] = r.Auto
+			}
+			if r.Auto {
+				if e.SystemTransport() && e.Service != "" && e.AutoLink == "unit:"+e.Service && c.Exits[e.Transport].Type == "physical" && r.Host == "" && r.Via == "" && r.Protocol == "" && r.Port == 0 {
+					key = "auto:" + r.Exit
+				}
 				break
 			}
 			// A configured peer follows the selected transport, including a reserve.
@@ -120,6 +139,10 @@ func (c Config) ActiveRoutes() []SystemRoute {
 }
 
 func (c Config) SystemTargets(ctx context.Context) ([]SystemTarget, error) {
+	return c.SystemTargetsForReconnect(ctx, nil)
+}
+
+func (c Config) SystemTargetsForReconnect(ctx context.Context, known GatewayMemory) ([]SystemTarget, error) {
 	if err := c.ValidateSystemRoutes(); err != nil {
 		return nil, err
 	}
@@ -141,6 +164,24 @@ func (c Config) SystemTargets(ctx context.Context) ([]SystemTarget, error) {
 		}
 		e := c.Exits[r.Exit]
 		if r.Kind == "gateway" {
+			if r.Auto {
+				t.Kind = "waiting"
+				p, detached := e.automaticEndpoint(ctx, all)
+				if detached {
+					if g, ok := known[r.Exit]; ok {
+						parent := c.Exits[e.Transport]
+						if devices, err := parent.interfaces(ctx, all); err == nil && len(devices) > 0 {
+							*t = g.prepare(e, all, devices[0], time.Now())
+						}
+					}
+					continue
+				}
+				if !p.valid() {
+					continue
+				}
+				r.Host = p.Host
+				t.Kind, t.Protocol, t.Port = "gateway", p.Protocol, p.Port
+			}
 			via := e.Transport
 			if via == "" {
 				via = r.Via
@@ -170,7 +211,7 @@ func (c Config) SystemTargets(ctx context.Context) ([]SystemTarget, error) {
 		if t.Kind == "gateway" {
 			for _, link := range all {
 				if link.Device == t.Device {
-					t.LinkKey = fmt.Sprintf("%s/%s/%v", link.Device, link.Gateway, link.Addresses)
+					t.LinkKey = gatewayLink(link)
 					break
 				}
 			}
@@ -194,6 +235,7 @@ func (c Config) SystemTargets(ctx context.Context) ([]SystemTarget, error) {
 			t.PendingDNS = true
 		}
 	}
+	suppressConflicts(c.SystemRoutes, out)
 	return out, nil
 }
 

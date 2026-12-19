@@ -1,0 +1,20 @@
+.connectionsEditor .connectionLine {grid-template-columns:minmax(124px,1fr) minmax(220px,2.8fr) minmax(116px,.95fr) 16px}
+.connectionLine .mpTitle,.mpObserved {display:grid;gap:6px;min-width:0;text-align:left}
+.mpTitle b,.connectionLine .mpTitle b {color:var(--ink)}
+.mpTitle small,.mpObserved small {font-size:12px;line-height:1.45;color:var(--muted)}
+.mpHops {display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.mpHops>svg {color:var(--muted);flex:none}
+.mpObserved .mpHop {display:inline-flex;align-items:center;gap:5px;max-width:100%;border:1px solid #4085cc38;background:#3983d50d;border-radius:8px;padding:5px 8px;font-weight:550;color:var(--ink);line-height:1.35;font-size:13px;overflow-wrap:anywhere;flex-wrap:wrap}
+.mpHop svg {color:#2178cc;flex:none}
+.mpObserved .mpBase {background:#1198780d;border-color:#11987838}
+.mpBase svg {color:#168367}
+.mpObserved .mpUnknown {border:1px dashed #9aa9b9;color:var(--muted);background:transparent}
+.mpUnknown svg {color:inherit}
+.mpHop small {display:inline;font-weight:400}
+.mpObserved .mpWarning {color:#b55408;font-weight:600}
+@media(max-width:850px){
+ .connectionsEditor .connectionLine {grid-template-columns:minmax(0,1fr) 16px;gap:9px;padding:14px}
+ .connectionsEditor .connectionLine.listHead {display:none}
+ .connectionsEditor .connectionLine>svg {grid-area:1/2/4}
+ .connectionsEditor .connectionLine>span {grid-column:1}
+}

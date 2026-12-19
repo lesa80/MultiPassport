@@ -145,3 +145,40 @@ func TestFamilyProbeRequiresOnlyNegativeAAndPositiveAAAA(t *testing.T) {
 		})
 	}
 }
+
+func TestRetryLookupSameTunnel(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first         error
+		index         int
+		path, enabled bool
+		calls         int
+	}{
+		{"recovers", context.DeadlineExceeded, 9, true, true, 2},
+		{"replaced interface", context.DeadlineExceeded, 10, true, true, 1},
+		{"changed transport", context.DeadlineExceeded, 9, false, true, 1},
+		{"queue", context.DeadlineExceeded, 9, true, false, 1},
+		{"negative", &net.DNSError{IsNotFound: true}, 9, true, true, 1},
+		{"success", nil, 9, true, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer cancel()
+			if tc.enabled {
+				ctx = context.WithValue(ctx, dnsRetryKey{}, dnsRetry{9, func(context.Context) bool { return tc.path }})
+			}
+			n := 0
+			_, err := retryLookup(ctx, func(i int) bool { return i == tc.index }, func() ([]net.IP, error) {
+				n++
+				if n == 1 {
+					return nil, tc.first
+				}
+				return []net.IP{net.IPv4(192, 0, 2, 1)}, nil
+			})
+			var timeout *resolverTimeout
+			if n != tc.calls || errors.As(err, &timeout) != (tc.calls == 1 && tc.first == context.DeadlineExceeded) || n == 2 && err != nil {
+				t.Fatal(n, err)
+			}
+		})
+	}
+}

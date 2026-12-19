@@ -1,0 +1,22 @@
+[Unit]
+Description=MultiPassport read-only TUN owner lookup for UID %i
+Requires=multipassport-links@%i.socket
+After=multipassport-links@%i.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -IB /usr/lib/multipassport/link_owners.py
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=default
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+SystemCallFilter=~@debug @mount @reboot @swap process_vm_readv process_vm_writev
+SystemCallErrorNumber=EPERM
+UMask=0077

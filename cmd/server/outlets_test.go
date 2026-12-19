@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,19 +14,30 @@ import (
 )
 
 func TestDiscoverVPN(t *testing.T) {
-	const units = "ngatetun.service generated -\nsota-connect.service enabled enabled\nAmneziaVPN.service disabled -"
-	const links = `[{"ifname":"lan","linkinfo":{"info_kind":"bridge"}},{"ifname":"tun1","linkinfo":{"info_kind":"tun"}},{"ifname":"tun2","linkinfo":{"info_kind":"tun"}},{"ifname":"wg-home","linkinfo":{"info_kind":"wireguard"}}]`
-	const ips = `[{"ifname":"tun1","addr_info":[{"local":"172.19.0.1"}]}]`
-	got := candidates(units, links, ips, "tun2:tun:connected:NGate VPN Tunnel (tun2)\ntun1:tun:connected:SOTA\n", "192.0.2.6")
-	if len(got) != 4 || got[0].Device != "tun2" || got[1].Device != "" || got[1].Peer != "192.0.2.6" || got[2].Device != "tun1" || got[3].Device != "wg-home" {
+	var links []linkInfo
+	if err := json.Unmarshal([]byte(`[{"ifname":"lan","linkinfo":{"info_kind":"bridge"}},{"ifname":"tun7","ifindex":9,"linkinfo":{"info_kind":"tun"},"addr_info":[{"local":"10.2.0.1"}]},{"ifname":"wg-home","linkinfo":{"info_kind":"wireguard"}}]`), &links); err != nil {
+		t.Fatal(err)
+	}
+	owners := []exits.TunnelOwner{{Device: "tun7", Index: 9, Unit: "other.service"}}
+	profiles := map[string]exits.TunnelProfile{"wg-home": {Name: "Home", UUID: "abcd"}}
+	got := candidates(links, owners, profiles)
+	if len(got) != 2 || got[0].AutoLink != "unit:other.service" || got[0].Address != "10.2.0.1" || got[1].AutoLink != "nm:abcd" {
 		t.Fatal(got)
 	}
-	unknown := candidates(units, links, ips, "", "")
-	if unknown[2].Address != "" || unknown[2].Device != "" {
-		t.Fatal("An arbitrary tunnel must not be associated with SOTA")
+	owners[0].Index = 8
+	if row := candidates(links, owners, nil)[0]; row.Kind != "manual" || row.Unit != "" {
+		t.Fatal(row)
 	}
-	if len(candidates(units, "", "", "", "")) != 3 || len(candidates("", "", "", "", "")) != 0 {
-		t.Fatal("offline inventory")
+	owners[0].Index = 9
+	links[2].Index = 10
+	owners = append(owners, exits.TunnelOwner{Device: "wg-home", Index: 10, Unit: "other.service"})
+	for _, r := range candidates(links, owners, nil) {
+		if r.AutoLink != "" || r.Warning == "" {
+			t.Fatal(r)
+		}
+	}
+	if len(candidates(nil, owners, nil)) != 0 {
+		t.Fatal("phantom link")
 	}
 }
 
@@ -169,5 +181,19 @@ func TestOutletRestrictions(t *testing.T) {
 	c.panel(w, r, registration{}, true)
 	if w.Code != 403 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestAutoRestrictions(t *testing.T) {
+	c := freshOutlet(t)
+	t.Setenv("PATH", t.TempDir())
+	ch := draftFor(t, c)
+	ch.ExitEdits["new"] = exitEdit{Kind: "auto", Action: "add", AutoLink: "unit:unrelated.service"}
+	ch.Probes["new"] = "https://example.org"
+	if err := c.editExits(c.cfg, &ch); err == nil || !strings.Contains(err.Error(), "туннель изменился") {
+		t.Fatal(err)
+	}
+	if _, ok := c.cfg.Exits["new"]; ok {
+		t.Fatal("unexpected binding")
 	}
 }

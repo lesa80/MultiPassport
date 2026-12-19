@@ -52,7 +52,7 @@ try {
   await p.keyboard.press('Escape')
   await p.waitForTimeout(260)
   for (const section of [
-    'Подключения',
+    'Интерфейсы',
     'Правила',
     'Устройства',
     'Соединения',

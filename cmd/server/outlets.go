@@ -2,141 +2,47 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/netip"
-	"os"
-	"os/exec"
 	"regexp"
-	"slices"
 	"strings"
-	"time"
 
 	"multipassport.local/v2/internal/exits"
 )
 
-// Only these bindings cross the editor boundary. Service names, verification
-// policy and executable paths come from the server, never from a request.
+// An automatic identity must match live kernel inventory before binding.
+// The editor cannot choose an executable or change the verification policy.
 type exitEdit struct {
-	Action  string `json:"action"`
-	Kind    string `json:"kind,omitempty"`
-	Device  string `json:"device,omitempty"`
-	Address string `json:"address,omitempty"`
-	Peer    string `json:"peer,omitempty"`
+	AutoLink string `json:"autoLink,omitempty"`
+	Physical bool   `json:"physical,omitempty"`
+	Action   string `json:"action"`
+	Kind     string `json:"kind,omitempty"`
+	Device   string `json:"device,omitempty"`
+	Address  string `json:"address,omitempty"`
+	Peer     string `json:"peer,omitempty"`
 }
 
 type exitCandidate struct {
-	Kind    string `json:"kind"`
-	Name    string `json:"name"`
-	Device  string `json:"device,omitempty"`
-	Address string `json:"address,omitempty"`
-	Peer    string `json:"peer,omitempty"`
+	DirectVerified bool           `json:"directVerified,omitempty"`
+	Endpoint       *setupEndpoint `json:"endpoint,omitempty"`
+	AutoLink       string         `json:"autoLink,omitempty"`
+	Physical       bool           `json:"physical,omitempty"`
+	Unit           string         `json:"unit,omitempty"`
+	Tunnel         string         `json:"tunnel,omitempty"`
+	Warning        string         `json:"warning,omitempty"`
+	Kind           string         `json:"kind"`
+	Name           string         `json:"name"`
+	Device         string         `json:"device,omitempty"`
+	Address        string         `json:"address,omitempty"`
+	Peer           string         `json:"peer,omitempty"`
 }
 
-var amneziaDevice = regexp.MustCompile(`^amn[0-9]+$`)
 var tunnelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 
 func unicast4(raw string) bool {
 	ip, err := netip.ParseAddr(raw)
 	return err == nil && ip.Is4() && ip.IsGlobalUnicast()
-}
-
-func discoverExits(ctx context.Context) []exitCandidate {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	read := func(name string, args ...string) string {
-		cmd := exec.CommandContext(ctx, name, args...)
-		cmd.Env = append(os.Environ(), "LC_ALL=C")
-		data, _ := cmd.Output()
-		return string(data)
-	}
-	units := read("systemctl", "list-unit-files", "--no-legend", "--no-pager", "ngatetun.service", "AmneziaVPN.service", "sota-connect.service")
-	links := read("ip", "-j", "-d", "link", "show", "up")
-	addresses := read("ip", "-j", "-4", "addr", "show", "up")
-	nm := read("nmcli", "-t", "--escape", "no", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status")
-	peer := ""
-	if strings.Contains(units, "AmneziaVPN.service") {
-		line := read("journalctl", "-b", "-u", "AmneziaVPN.service", "-g", "Configuring peer .* via ", "-n", "1", "-o", "cat", "--no-pager")
-		if _, v, ok := strings.Cut(strings.TrimSpace(line), " via "); ok && unicast4(v) {
-			peer = v
-		}
-	}
-	return candidates(units, links, addresses, nm, peer)
-}
-
-func candidates(units, links, addresses, nm, peer string) []exitCandidate {
-	installed := map[string]bool{}
-	for _, line := range strings.Split(units, "\n") {
-		if fields := strings.Fields(line); len(fields) > 0 {
-			installed[fields[0]] = true
-		}
-	}
-	presets := []exitCandidate{
-		{Kind: "ngate", Name: "NGate"},
-		{Kind: "amnezia", Name: "Amnezia", Peer: peer},
-		{Kind: "sota", Name: "SOTA"},
-	}
-	found := []bool{installed["ngatetun.service"], installed["AmneziaVPN.service"], installed["sota-connect.service"]}
-	var devices []struct {
-		IfName   string
-		LinkInfo struct {
-			Kind string `json:"info_kind"`
-		}
-	}
-	var ips []struct {
-		IfName    string
-		Addresses []struct{ Local string } `json:"addr_info"`
-	}
-	_ = json.Unmarshal([]byte(links), &devices)
-	_ = json.Unmarshal([]byte(addresses), &ips)
-	addr := map[string]string{}
-	for _, dev := range ips {
-		for _, a := range dev.Addresses {
-			if unicast4(a.Local) {
-				addr[dev.IfName] = a.Local
-				break
-			}
-		}
-	}
-	connections := strings.Split(nm, "\n")
-	other := []exitCandidate{}
-	for _, dev := range devices {
-		name := dev.IfName
-		if !tunnelName.MatchString(name) || !slices.Contains([]string{"tun", "wireguard", "amneziawg", "xfrm", "vti", "ipip", "gre"}, dev.LinkInfo.Kind) {
-			continue
-		}
-		index := -1
-		switch {
-		case slices.Contains(connections, name+":tun:connected:"+strings.ReplaceAll(exits.NGateConnection, "{device}", name)):
-			index = 0
-		case (dev.LinkInfo.Kind == "amneziawg" || amneziaDevice.MatchString(name) && dev.LinkInfo.Kind == "tun") && found[1]:
-			index = 1
-		case found[2] && dev.LinkInfo.Kind == "tun" && addr[name] != "" &&
-			slices.Contains(connections, name+":tun:connected:SOTA"):
-			index = 2
-		}
-		if index >= 0 {
-			if presets[index].Device != "" {
-				other = append(other, exitCandidate{Kind: "manual", Name: name, Device: name, Address: addr[name]})
-				continue
-			}
-			if index == 2 {
-				presets[index].Address = addr[name]
-			}
-			found[index] = true
-			presets[index].Device = name
-			continue
-		}
-		other = append(other, exitCandidate{Kind: "manual", Name: name, Device: name, Address: addr[name]})
-	}
-	result := []exitCandidate{}
-	for i, v := range presets {
-		if found[i] {
-			result = append(result, v)
-		}
-	}
-	return append(result, other...)
 }
 
 func (q exitEdit) bind(e exits.Exit, physical string, adding bool) (exits.Exit, error) {
@@ -149,37 +55,28 @@ func (q exitEdit) bind(e exits.Exit, physical string, adding bool) (exits.Exit, 
 	if e.Type != "vpn" || e.HTTPProxy != "" {
 		return invalid()
 	}
+	if q.Kind != "auto" && (q.AutoLink != "" || q.Physical) {
+		return invalid()
+	}
 	switch q.Kind {
-	case "ngate":
-		if !adding || q.Device+q.Address+q.Peer != "" {
+	case "auto":
+		if q.Device+q.Address+q.Peer != "" || q.AutoLink == "" || e.GatewayClient != "" || e.Peer != "" || e.VerifyPeerLog || e.NMConnection != "" {
 			return invalid()
 		}
-		e.Service = "ngatetun.service"
-		e.NMConnection = exits.NGateConnection
-		e.GatewayClient = exits.NGateClient
-	case "amnezia":
-		if !unicast4(q.Peer) || q.Address != "" || !tunnelName.MatchString(q.Device) || q.Device == "lo" {
+		if !adding && (q.Physical != (e.Transport != "") || e.Service != "" && q.AutoLink != "unit:"+e.Service) {
 			return invalid()
 		}
-		if adding {
-			e.Service = "AmneziaVPN.service"
-			e.TrayExecutable = "/opt/AmneziaVPN/bin/AmneziaVPN"
-			e.VerifyPeerLog = true
-		} else if e.Service != "AmneziaVPN.service" || !e.VerifyPeerLog || e.Device == "" {
-			return invalid()
+		if adding && !q.Physical {
+			e.Transport = ""
 		}
-		e.Device, e.Peer = q.Device, q.Peer
-	case "sota":
-		if !unicast4(q.Address) || q.Device+q.Peer != "" {
-			return invalid()
+		if q.Physical {
+			if physical == "" || !strings.HasPrefix(q.AutoLink, "unit:") {
+				return invalid()
+			}
+			e.Service = strings.TrimPrefix(q.AutoLink, "unit:")
 		}
-		if adding {
-			e.Service = "sota-connect.service"
-			e.TrayExecutable = "/usr/lib/sota-connect/sotavpn"
-		} else if e.Service != "sota-connect.service" || e.Address == "" {
-			return invalid()
-		}
-		e.Address = q.Address
+		e.AutoLink = q.AutoLink
+		e.Device, e.Address = "", ""
 	case "manual":
 		byName := tunnelName.MatchString(q.Device) && q.Device != "lo" && q.Address == ""
 		byIP := q.Device == "" && unicast4(q.Address)
@@ -188,12 +85,10 @@ func (q exitEdit) bind(e exits.Exit, physical string, adding bool) (exits.Exit, 
 		}
 		// No claim about an unmanaged tunnel's upstream. It forms its own chain.
 		e.Transport = ""
+		e.AutoLink = ""
 		e.Device, e.Address = q.Device, q.Address
 	default:
-		return invalid()
-	}
-	if adding && q.Kind != "manual" && physical == "" {
-		return exits.Exit{}, fmt.Errorf("нет физического выхода")
+		return q.bindLegacy(e, physical, adding)
 	}
 	return e, nil
 }
@@ -211,6 +106,7 @@ func (c *console) editExits(cfg exits.Config, ch *changes) error {
 			physical = id
 		}
 	}
+	var detected []exitCandidate
 	for id, q := range ch.ExitEdits {
 		old, exists := cfg.Exits[id]
 		if q.Action == "remove" {
@@ -227,6 +123,28 @@ func (c *console) editExits(cfg exits.Config, ch *changes) error {
 		}
 		if adding && ch.Probes[id] == "" {
 			return fmt.Errorf("укажите контрольный сайт")
+		}
+		if q.Kind == "auto" {
+			if detected == nil {
+				detected = discoverExits(context.Background())
+			}
+			matched := false
+			for _, item := range detected {
+				if item.Kind == "auto" && item.AutoLink == q.AutoLink && (!q.Physical || item.Physical) {
+					matched = true
+					for k, v := range cfg.Exits {
+						if k == id || ch.ExitEdits[k].Action == "remove" {
+							continue
+						}
+						if v.Device == item.Device || v.Address != "" && v.Address == item.Address || v.Service != "" && v.Service == item.Unit || v.NMConnection != "" && strings.ReplaceAll(v.NMConnection, "{device}", item.Device) == item.Name {
+							return fmt.Errorf("туннель уже используется выходом %s", k)
+						}
+					}
+				}
+			}
+			if !matched {
+				return fmt.Errorf("туннель изменился или недоступен. Обновите список подключений")
+			}
 		}
 		e, err := q.bind(old, physical, adding)
 		if err != nil {
@@ -249,7 +167,7 @@ func (c *console) editExits(cfg exits.Config, ch *changes) error {
 				}
 				continue
 			}
-			if e.Device != "" && e.Device == v.Device ||
+			if e.AutoLink != "" && e.AutoLink == v.AutoLink || e.Device != "" && e.Device == v.Device ||
 				e.Address != "" && e.Address == v.Address ||
 				e.NMConnection != "" && e.NMConnection == v.NMConnection ||
 				e.Service != "" && e.Service == v.Service {

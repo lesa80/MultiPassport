@@ -1,3 +1,4 @@
+import {ObservedPath} from './ObservedPath.jsx'
 import {SetupDrawer} from './SetupDrawer.jsx'
 import React,{useState} from 'react'
 import {Alert,Button,Select,Switch,TextInput} from '@mantine/core'
@@ -6,6 +7,11 @@ import {usageText} from './navigation.mjs'
 import {ChevronRight} from 'lucide-react'
 import {managedPeer,base,connectionEdit,pathsOf,referenced,routeText} from './connections.mjs'
 
+function parentName(cfg,id) {
+  if(cfg.exits[id]?.type==='physical')return 'Физическая сеть · '+(cfg.routing.names[id]||'Авто')
+  return cfg.routing.names[id]||id
+}
+
 function ConnectionForm({cfg,id,d,patch,close}){
   const {names,failover}=cfg.routing
   const paths=pathsOf(cfg,id)
@@ -13,7 +19,11 @@ function ConnectionForm({cfg,id,d,patch,close}){
   const vpn=base(original.at(-1))
   const exit=cfg.exits[vpn]
   const physical=exit.type==='physical'
-  const fixed=exit.gatewayClient||cfg.exitEdits?.[vpn]?.kind==='ngate'
+  const fixed=exit.gatewayClient||exit.httpProxy
+  const unit=d.exits?.find(s=>s.id===vpn)?.observed?.unit
+  const bind=!exit.autoLink&&!exit.service&&!exit.nmConnection&&unit&&!physical&&!fixed
+  const flexible=!fixed&&!exit.peer&&!exit.trayExecutable&&(exit.autoLink?.startsWith('unit:')||bind)
+  const canChoose=physical||!!exit.transport||flexible
   const pair=failover===id
   const editable=paths.length===1 || pair && paths.length===2
   const [name,setName]=useState(names[id])
@@ -25,28 +35,35 @@ function ConnectionForm({cfg,id,d,patch,close}){
   const parents=Object.keys(cfg.exits).filter(k=>cfg.exits[k].type==='physical')
     .flatMap(k=>[k,'wifi:'+k,'lan:'+k])
     .filter(k=>!physical||base(k)===vpn)
-    .map(k=>({value:k,label:names[k],steps:[k]}))
+    .map(k=>({value:k,label:physical?names[k]:parentName(cfg,k),steps:[k]}))
+  if(flexible&&original.length===1)parents.unshift({value:'@system',label:'Текущий путь Linux',steps:[]})
   if(!physical&&!fixed)for(const k of Object.keys(cfg.groups)){
     const [path]=pathsOf(cfg,k)
-    if(cfg.groups[k].length===1 && path.length>1 && !path.includes(vpn) && !parents.some(x=>x.steps.join('/')===path.join('/')))
+    if(path.join('/')===original.slice(0,-1).join('/') && !parents.some(x=>x.steps.join('/')===path.join('/')))
       parents.push({value:k,label:names[k],steps:path})
   }
   const prefix=physical?steps:steps.slice(0,-1)
   const parent=parents.find(p=>p.steps.join('/')===prefix.join('/'))
   const canReserve=steps.length===2 && !steps[0].includes(':') && managedPeer(cfg,d,vpn) && (!failover||pair)
-  const reserves=Object.keys(cfg.exits).filter(k=>k!==vpn&&cfg.exits[k].type==='vpn'&&cfg.exits[k].address&&!cfg.exits[k].httpProxy&&cfg.exits[k].transport===steps[0])
+  const reserves=Object.keys(cfg.exits).filter(k=>k!==vpn&&cfg.exits[k].type==='vpn'&&(cfg.exits[k].address||cfg.exits[k].autoLink)&&!cfg.exits[k].httpProxy&&cfg.exits[k].transport===steps[0])
   const count=cfg.rules.filter(r=>r.via===id||r.fallbackGroups?.includes(id)).length
   function save(review=false){
-    try{patch(connectionEdit(cfg,id,remove?null:{name,steps:editable?steps:null,reserve,notify},d),review,close)}
+    try{patch(connectionEdit(cfg,id,remove?null:{name,steps:editable?steps:null,reserve,notify,bind:bind&&steps.length>1?unit:null},d),review,close)}
     catch(e){warn(e.message)}
   }
   return <div className="stack">
     <small>Это название и путь увидят пользователи в правилах и в общей очереди.</small>
     <TextInput label="Название подключения"  value={name} maxLength={80} onChange={e=>setName(e.currentTarget.value)}/>
-    {editable && (physical||exit.transport) && !fixed && <>
-      <Select label={physical?'Сеть':'Подключаться через'} value={parent?.value||null} allowDeselect={false} data={parents.map(({value,label})=>({value,label}))}
+    <div className="routeReason"><small>Сейчас по данным системы</small><ObservedPath d={d} id={vpn}/></div>
+    {editable && !fixed && <>
+      {!canChoose&&<small>Linux выбирает путь. Для выбора транспорта нужна однозначная привязка к службе VPN.</small>}
+      <Select label={physical?'Сеть':'Подключаться через'} disabled={!canChoose} value={parent?.value||(!canChoose?'@system':null)} allowDeselect={false} data={canChoose?parents.map(({value,label,disabled})=>({value,label,disabled})):[{value:'@system',label:'Автоматически · выбирает Linux'}]}
         placeholder={prefix.map(k=>names[k]).join(' → ')}
         onChange={v=>{const path=parents.find(p=>p.value===v).steps;setSteps(physical?path:[...path,vpn]);setReserve('')}}/>
+      {!physical&&canChoose&&<small>{steps.length===1?'Путь выбирает Linux. MultiPassport показывает текущий маршрут, не ограничивая его.':'MultiPassport проверяет выбранный транспорт. Если путь не подтверждён, выход будет недоступен. Для изменения маршрута до шлюза используйте «Системные маршруты».'}</small>}
+      {steps.length>1&&d.exits?.find(s=>s.id===vpn)?.observed?.source==='desktop'&&<small>Для проверки соединения приложения нужен системный маршрут к его TCP-шлюзу с точным портом.</small>}
+      {bind&&steps.length>1&&<small>После сохранения туннель будет определяться по службе {unit} вместо имени интерфейса.</small>}
+      {flexible&&<small>Для прямого подключения выберите физическую сеть. Другой VPN доступен только как резерв для поддерживаемых шлюзов.</small>}
       {canReserve && (!!reserves.length||reserve) && <>
         <Select label="Резервный транспорт" value={reserve||null} placeholder="Без резерва" clearable
           data={reserves.map(value=>({value,label:names[value]}))} onChange={v=>setReserve(v||'')}/>
@@ -57,7 +74,7 @@ function ConnectionForm({cfg,id,d,patch,close}){
         </>}
       </>}
     </>}
-    {editable?<div className="routeReason"><small>Путь подключения</small><b>{steps.map(k=>names[k]).join(' → ')}</b>
+    {editable?<div className="routeReason"><small>Настроенный путь</small><b>{!physical&&steps.length===1?'Автоматически → ':''}{steps.map(k=>names[k]).join(' → ')}</b>
       {reserve&&<small>Резерв · {[steps[0],reserve,vpn].map(k=>names[k]).join(' → ')}</small>}</div>:<>
       <b>Сохранённый порядок</b>
       <small>{routeText(cfg,id)}</small>
@@ -90,11 +107,14 @@ export default function Routing({cfg,d,patch}){
   }
   return <section className="box connectionsEditor">
     {!Object.keys(cfg.groups).length&&<p className="pad">Добавьте подключение, чтобы направлять через него запросы из правил.</p>}
-    <div className="connectionLine listHead"><span>Подключение</span><span>Настроенный путь</span><span>Где используется</span></div>
+    <div className="connectionLine listHead"><span>Интерфейс</span><span>Фактический маршрут</span><span>Где используется</span></div>
     {Object.keys(cfg.groups).map(id=><button key={id} className="connectionLine" onClick={()=>select(id)}>
-      <b>{names[id]}</b><span className="configuredPath">{pathsOf(cfg,id).map((steps,i)=>
-        <span key={i}>{i>0&&(id===cfg.routing.failover?'Резерв · ':'Затем · ')}{steps.map(k=>names[k]||k).join(' → ')}</span>)}</span>
-      <span>{usageText(cfg,id)}</span><ChevronRight size={16}/>
+      <span className="mpTitle"><b>{names[id]}</b>{pathsOf(cfg,id).map((steps,i)=>{
+        const end=cfg.exits[base(steps.at(-1))]
+        const parent=steps.at(-2)
+        return <small key={i}>{i>0?(id===cfg.routing.failover?'Резерв · ':'Затем · '):'Задано · '}{end.type==='physical'?names[steps[0]]||'Авто':parent?parentName(cfg,parent):'Автоматически'}</small>})}</span>
+      <span className="configuredPath">{[...new Set(pathsOf(cfg,id).map(steps=>base(steps.at(-1))))].map(k=><ObservedPath key={k} d={d} id={k}/>)}</span>
+      <span>{usageText(cfg,id,d.clients)}</span><ChevronRight size={16}/>
     </button>)}
     {!!unused.length&&<details className="pad"><summary>Неиспользуемые маршруты · {unused.length}</summary>
       {unused.map(p=><div key={p} className="line wrap">{chains[p].map(k=>names[k]).join(' → ')}

@@ -24,7 +24,7 @@ export default function DNSBinding({binding,intent,choose}){
       data={pin?[{value:'keep',label:'Только в сохранённой сети'},{value:'capture',label:'Заменить сеть на текущую'},{value:'clear',label:'В любой физической сети'}]:
        [{value:'capture',label:'Только в текущей сети'},{value:'keep',label:'В любой физической сети'}]}/>}
     {pin&&!intent&&<NetworkDetails pin={pin}/>}
-    {intent==='capture'&&<small>На следующем шаге сервер определит свою сеть, роутер и DNS. Сохранение потребует подтверждения.</small>}
-    <Alert color="orange">DNS выбранной сети сможет видеть имена запрашиваемых сайтов. Ограничение сети общее для всех исключений DNS физических подключений на сервере.</Alert>
+    {intent==='capture'&&<small>Привязка сохранится только после проверки.</small>}
+    <Alert color="orange">DNS этой сети сможет видеть имена сайтов. Привязка общая для всех физических сетей сервера.</Alert>
   </>
 }

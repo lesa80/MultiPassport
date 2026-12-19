@@ -42,9 +42,9 @@ class State:
         if self.proxy and self.gateway is not False:
             return "Сервер включён"
         if self.proxy:
-            return "Сервер без маршрутов NGate"
+            return "Сервер без маршрутов к шлюзу VPN"
         if self.gateway:
-            return "Активны только маршруты NGate"
+            return "Активны только маршруты к шлюзу VPN"
         return "Сервер отключён"
 
 
@@ -109,7 +109,7 @@ class Controller:
         if not managed:
             return
         if not self.active(GATEWAY):
-            raise ControlError("Прокси запущен, но служба маршрутов NGate остановлена.")
+            raise ControlError("Прокси запущен, но служба маршрутов к шлюзу VPN остановлена.")
         self.verify_routes(True)
 
     def ensure_gateway(self) -> None:
@@ -134,7 +134,7 @@ class Controller:
                 if "table 51874 " not in routes:
                     return
             time.sleep(0.4)
-        raise ControlError("Не удалось подтвердить состояние прямых маршрутов NGate.")
+        raise ControlError("Не удалось подтвердить состояние прямых маршрутов к шлюзу VPN.")
 
     def verify_startup_routes(self) -> None:
         # The system gateway polls every 20 s. Allow two cycles after Wi-Fi

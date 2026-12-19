@@ -281,3 +281,37 @@ func TestWizardTemporaryReplyAndDNS(t *testing.T) {
 		t.Fatal("untrusted network")
 	}
 }
+
+func TestRouteOptionsOnlyReadFirewallStatus(t *testing.T) {
+	c := fixture(t)
+	c.network.path = filepath.Join(t.TempDir(), "options.sock")
+	listener, err := net.Listen("unix", c.network.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	req := httptest.NewRequest("GET", "http://127.0.0.1:18782/api/route-options", nil)
+	w := httptest.NewRecorder()
+	c.panel(w, req, registration{Role: "client"}, true)
+	if w.Code != 403 {
+		t.Fatal("non-admin", w.Code)
+	}
+	done := make(chan bool, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			done <- false
+			return
+		}
+		defer conn.Close()
+		var command map[string]any
+		json.NewDecoder(conn).Decode(&command)
+		done <- len(command) == 1 && command["action"] == "dnsStatus"
+		json.NewEncoder(conn).Encode(map[string]string{"dnsBlock": "detected"})
+	}()
+	w = httptest.NewRecorder()
+	c.panel(w, req, registration{Role: roleAdmin}, true)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "detected") || !<-done {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

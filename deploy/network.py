@@ -32,14 +32,137 @@ def command(*args, optional=False):
     return result
 
 
+def nl_fields(payload):
+    """Decode bounded NLA records. Never accept a truncated snapshot."""
+    fields = {}
+    while payload:
+        size, kind = struct.unpack_from("=HH", payload)
+        if size < 4 or size > len(payload):
+            raise ValueError("invalid netlink field")
+        fields[kind & 0x3fff] = payload[4:size]
+        payload = payload[(size + 3) & ~3:]
+    return fields
+
+
+def original_udp(payload, source):
+    # CTA_TUPLE_ORIG, CTA_TUPLE_IP and CTA_TUPLE_PROTO. No reply tuples,
+    # payloads, marks or credentials leave the helper.
+    original = nl_fields(nl_fields(payload)[1])
+    proto = nl_fields(original[2])
+    if proto[1] != b"\x11" or proto[2] != struct.pack("!H", source):
+        return None
+    ips = nl_fields(original[1])
+    return (str(ipaddress.IPv4Address(ips[1])), str(ipaddress.IPv4Address(ips[2])),
+            struct.unpack("!H", proto[3])[0])
+
+
+def tracked_udp(source):
+    # NETLINK_NETFILTER / IPCTNL_MSG_CT_GET, request a read-only IPv4 dump.
+    # Abort on loss or an incomplete dump, even if one match already exists.
+    end = time.monotonic() + 0.45
+    # During a route change Linux can retain the previous local source in
+    # conntrack until it expires. Every flow must have the same remote
+    # endpoint, and every source must still be local (checked below).
+    endpoint = None
+    sources = set()
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 12) as sock:
+        sock.bind((0, 0))
+        sock.sendto(struct.pack("=IHHIIBBH", 20, 0x101, 0x301, 1, 0, socket.AF_INET, 0, 0), (0, 0))
+        for _ in range(128):
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            sock.settimeout(left)
+            data, _, flags, sender = sock.recvmsg(65536)
+            if sender[0] or flags & socket.MSG_TRUNC:
+                return None
+            while data:
+                size, msg, flags, seq, _ = struct.unpack_from("=IHHII", data)
+                if size < 16 or size > len(data) or seq != 1 or flags & 0x10:
+                    return None
+                if msg == 3:  # NLMSG_DONE
+                    if size >= 20 and struct.unpack_from("=i", data, 16)[0]:
+                        return None
+                    return (frozenset(sources), *endpoint) if endpoint else ()
+                if msg != 0x100 or size < 20 or data[16] != socket.AF_INET:
+                    return None
+                flow = original_udp(data[20:size], source)
+                if flow:
+                    src, host, port = flow
+                    if endpoint is not None and endpoint != (host, port):
+                        return None
+                    endpoint = (host, port)
+                    sources.add(src)
+                    if len(sources) > LIMIT:
+                        return None
+                data = data[(size + 3) & ~3:]
+    return None
+
+
+def sole_socket(source, inode, table=Path("/proc/net/udp")):
+    matches = []
+    with table.open() as lines:
+        next(lines, None)
+        for line in lines:
+            fields = line.split()
+            if int(fields[1].split(":")[1], 16) == source:
+                matches.append((fields[1].split(":")[0], fields[2], fields[9]))
+    return matches == [("00000000", "00000000:0000", inode)]
+
+
+def udp_destination(source, inode, recent=None):
+    # Only the server unit can call this endpoint. Recheck ownership across
+    # the snapshot and reject forwarded flows and non-public destinations.
+    if type(source) is not int or not 1 <= source <= 65535 or not isinstance(inode, str) or not re.fullmatch("[1-9][0-9]{0,19}", inode):
+        return {}
+    # Empty, complete conntrack dumps are normal between keepalives. Bridge
+    # a short idle period only for this exact socket. Any inconsistent or
+    # ambiguous observation invalidates the hint, and hits never renew it.
+    key = (source, inode)
+    previous = recent.pop(key, None) if recent is not None else None
+    try:
+        if not sole_socket(source, inode):
+            return {}
+        flow = tracked_udp(source)
+        if flow is None or not sole_socket(source, inode):
+            return {}
+        now = time.monotonic()
+        idle = flow == ()
+        if idle:
+            if not previous or previous[0] <= now:
+                return {}
+            expiry, flow = previous
+        else:
+            expiry = now + 120
+        sources, host, port = flow
+        addr = ipaddress.IPv4Address(host)
+        if not port or not addr.is_global or addr.is_multicast or addr.is_reserved:
+            return {}
+        links = json.loads(net.ip("-j", "addr", "show", "up"))
+        local = {a.get("local") for link in links for a in link.get("addr_info", [])}
+        if sources and sources <= local and sole_socket(source, inode):
+            if recent is not None:
+                if len(recent) >= LIMIT:
+                    del recent[next(iter(recent))]
+                recent[key] = (expiry, flow)
+            if idle:
+                return {"host": host, "port": port, "idle": True}
+            return {"host": host, "port": port}
+    except (OSError, ValueError, IndexError, KeyError, struct.error, subprocess.SubprocessError):
+        pass
+    return {}
+
+
 def validate(targets):
     if type(targets) is not list or len(targets) > LIMIT:
         raise ValueError("Неверный список маршрутов")
     for t in targets:
-        if type(t) is not dict or set(t) - {"kind", "device", "physical", "protocol", "port", "addresses", "pendingDNS"}:
+        if type(t) is not dict or set(t) - {"kind", "device", "physical", "protocol", "port", "addresses", "pendingDNS", "prepared"}:
             raise ValueError("Неверные поля")
         kind, dev, ips = t.get("kind"), t.get("device", ""), t.get("addresses", [])
         port, proto = t.get("port", 0), t.get("protocol", "")
+        if t == {"kind": "waiting"}:
+            continue
         if kind not in ("gateway", "return", "dns", "peer") or type(port) is not int:
             raise ValueError("Неверный тип операции")
         if kind in ("return", "gateway"):
@@ -51,6 +174,9 @@ def validate(targets):
             raise ValueError("Неверные параметры интерфейса")
         if type(t.get("pendingDNS", False)) is not bool or t.get("pendingDNS") and (dev or kind == "return"):
             raise ValueError("Неверный статус DNS")
+        if "prepared" in t and (t["prepared"] is not True or kind != "gateway"
+                                or not dev or not t.get("physical") or len(ips) != 1):
+            raise ValueError("Неверный предварительный маршрут")
         if dev == "":
             if ips or t.get("physical"):
                 raise ValueError("Нет интерфейса")
@@ -182,6 +308,13 @@ def compile_targets(targets, uid, routes, rules, links, owned, physical=net.phys
         dev, addresses = t.get("device"), t.get("addresses", [])
         row = {"kind": kind, "device": dev or "", "addresses": addresses, "waiting": ""}
         rows.append(row)
+        if kind == "waiting":
+            row.update(kind="gateway", waiting="Шлюз VPN не определён")
+            continue
+        if kind == "gateway":
+            row.update(protocol=proto, port=int(port))
+            if t.get("prepared"):
+                row["prepared"] = True
         if kind == "return":
             path = net.plan(routes, port, physical, table, pref, PROTO, proto)
             if not path:
@@ -301,6 +434,7 @@ class Manager:
         self.locked = pin is not None
         self.read_binding()
         self.uid, self.journal, self.change = uid, journal, change
+        self.recent_udp = {}
         self.owned, self.rows, self.expiry = [], [], 0
         if journal.exists():
             self.owned = [tuple(a) for a in json.loads(journal.read_text())]
@@ -379,8 +513,21 @@ class Manager:
     def handle(self, q, offline=False):
         if self.locked and not offline:
             self.read_binding()
+        if not offline and set(q) == {"action", "source", "inode"} and q["action"] == "udp":
+            return udp_destination(q["source"], q["inode"], self.recent_udp)
+        if q == {"action": "dnsStatus"} and not offline:
+            # Only on opening the add form. Never query iptables in the
+            # status path used to verify every new connection.
+            if not Path(IPT).exists():
+                return {"dnsBlock": "absent"}
+            try:
+                listing = subprocess.run([IPT, "-S"], capture_output=True, text=True, timeout=0.6, check=True)
+                count = len(dns_chains(listing.stdout))
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return {"dnsBlock": "unknown"}
+            return {"dnsBlock": "absent" if not count else "detected" if count == 1 else "ambiguous"}
         if q == {"action": "status"}:
-            return {"rows": self.rows, "binding": self.binding(self.pin)}
+            return {"rows": self.rows, "binding": self.binding(self.pin), "automatic": True}
         if q.get("action") not in ("preview", "apply") or set(q) - {"action", "targets", "reviewed", "bindDNS"}:
             raise ValueError("Неверное действие")
         targets = q["targets"]
@@ -416,7 +563,7 @@ class Manager:
                     self.commit(prior)
                     raise
             self.rows, self.expiry = rows, time.monotonic() + 90
-        return {"rows": rows, "reviewed": digest, "binding": self.binding(pin)}
+        return {"rows": rows, "reviewed": digest, "binding": self.binding(pin), "canPrepare": True}
 
 
 def serve(uid):

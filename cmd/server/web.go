@@ -33,6 +33,7 @@ var assets embed.FS
 
 type console struct {
 	network   networkClient
+	recovery  recoveryMonitor
 	sshSocket string
 	clients   *registry
 	sites     siteChecks
@@ -59,7 +60,7 @@ func newConsole(cfg exits.Config, path string, guard *pathGuard) (*console, erro
 	if _, err := rand.Read(token); err != nil {
 		return nil, err
 	}
-	c := &console{cfg: cfg, path: path, hostname: host, since: time.Now().UnixMilli(), key: hex.EncodeToString(token), guard: guard, slots: make(chan struct{}, 6)}
+	c := &console{network: networkClient{changes: make(chan time.Time, 1)}, cfg: cfg, path: path, hostname: host, since: time.Now().UnixMilli(), key: hex.EncodeToString(token), guard: guard, slots: make(chan struct{}, 6)}
 	err := os.WriteFile(filepath.Join(filepath.Dir(control.Socket()), "web.key"), []byte(c.key+"\n"), 0600)
 	return c, err
 }
@@ -155,6 +156,15 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 		if err != nil {
 			return exits.Config{}, err
 		}
+		pair, err := cfg.Pair()
+		if err != nil {
+			return exits.Config{}, err
+		}
+		for id, p := range plan {
+			if cfg.Exits[p.ID].Type == "vpn" && c.cfg.Exits[id].Transport != p.ID && !(pair.ID == id && pair.Via == p.ID) {
+				return exits.Config{}, errors.New("другой VPN можно выбрать только как резервный транспорт")
+			}
+		}
 		ch.Transports = map[string]transportEdit{}
 		for id, parent := range plan {
 			e := cfg.Exits[id]
@@ -166,6 +176,10 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 	if err := editTransports(cfg, ch.Transports); err != nil {
 		return exits.Config{}, err
 	}
+	updateAutomaticRoutes(&cfg, c.cfg, func() bool {
+		s, err := c.network.send(context.Background(), networkCommand{Action: "status"})
+		return err == nil && s.Automatic
+	})
 	cfg.Groups = ch.Groups
 	cfg.Rules = ch.Rules
 	cfg.TimeoutSeconds = ch.Timeout
@@ -182,6 +196,9 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 		}
 		e.Probe = raw
 		cfg.Exits[id] = e
+	}
+	if cfg.FirstRun && len(ch.ExitEdits) > 0 {
+		cfg.FirstRun = false
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -206,7 +223,7 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 		}
 		_, changed := ch.Transports[c.peerID]
 		manage := changed && c.route != nil
-		syncNetwork := len(cfg.SystemRoutes) > 0 && (len(ch.Transports) > 0 || len(ch.ExitEdits) > 0)
+		syncNetwork := (len(cfg.SystemRoutes) > 0 || len(c.cfg.SystemRoutes) > 0) && (len(ch.Transports) > 0 || len(ch.ExitEdits) > 0)
 		if syncNetwork {
 			if _, err := c.networkSync(context.Background(), cfg, false, ""); err != nil {
 				return exits.Config{}, err
@@ -233,6 +250,7 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 			return exits.Config{}, rollback(err)
 		}
 		c.cfg = cfg
+		c.network.wake()
 	}
 	return cfg, nil
 }
@@ -269,7 +287,11 @@ func (c *console) probe(ctx context.Context, via, raw string) (event, error) {
 	h := &c.history
 	e := h.begin(target, selected, "Диагностика", rule)
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
+	budget := 75 * time.Second
+	if cfg.Exits[via].Type != "" && via != "auto" {
+		budget = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	h.Lock()
 	if len(order) > 1 {
@@ -280,6 +302,7 @@ func (c *console) probe(ctx context.Context, via, raw string) (event, error) {
 
 	first := true
 	privateOrigin := false
+	dnsTimeout := false
 	steps, status, err := diagnostic.Follow(ctx, u.String(), func(req *http.Request, dst string, step *diagnostic.Step) (*http.Response, error) {
 		hop := ctx
 		if !first {
@@ -310,6 +333,9 @@ func (c *console) probe(ctx context.Context, via, raw string) (event, error) {
 				}})
 			}
 			var err error
+			if deadline, ok := attempt.Deadline(); ok {
+				conn.SetDeadline(deadline)
+			}
 			response, err = diagnostic.Exchange(req.Clone(attempt), conn)
 			return err
 		}
@@ -322,6 +348,7 @@ func (c *console) probe(ctx context.Context, via, raw string) (event, error) {
 			}
 		}
 		conn, result, err := cfg.ConnectChecked(hop, queue, dst, check)
+		dnsTimeout = err != nil && result.DNSTimeout
 		step.Exit, step.Device, step.Remote = result.Exit, result.Device, result.Remote
 		if first {
 			h.Lock()
@@ -345,7 +372,11 @@ func (c *console) probe(ctx context.Context, via, raw string) (event, error) {
 	})
 	h.Lock()
 	e.Steps, e.Status = steps, status
+	e.DNSTimeout = dnsTimeout
 	h.Unlock()
+	if err != nil && (errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)) {
+		err = fmt.Errorf("Истекло время проверки сайта (%d с)", int(budget/time.Second))
+	}
 	return h.finish(e, err), nil
 }
 
@@ -357,6 +388,7 @@ func (c *console) state(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg.Observe(ctx, states)
 	dns := map[string][]string{}
 	for _, s := range states {
 		if len(s.Devices) > 0 {
@@ -376,7 +408,8 @@ func (c *console) state(ctx context.Context) (map[string]any, error) {
 		status := c.route.Status()
 		peer = &status
 	}
-	return map[string]any{"packageVersion": packageVersion(), "health": c.health.snapshot(cfg), "peerRoute": peer, "devices": devices, "clients": clients, "pairEnabled": primary != "", "pairAddress": primary, "serverInfo": info, "host": c.hostname, "since": c.since, "revision": cfg.Revision(), "config": cfg.Workspace(), "media": exits.PhysicalMedia(ctx), "exits": states, "dns": dns, "history": c.history.snapshot()}, nil
+	network := c.networkState(ctx).withDirectPaths(cfg, states)
+	return map[string]any{"network": network, "packageVersion": packageVersion(), "health": c.health.snapshot(cfg), "peerRoute": peer, "devices": devices, "clients": clients, "pairEnabled": primary != "", "pairAddress": primary, "serverInfo": info, "host": c.hostname, "since": c.since, "revision": cfg.Revision(), "config": cfg.Workspace(), "media": exits.PhysicalMedia(ctx), "exits": states, "dns": dns, "history": c.history.snapshot()}, nil
 }
 
 func (c *console) manage(ctx context.Context, id, action string, apply bool, revision string) (string, error) {
@@ -487,13 +520,20 @@ func (c *console) panel(w http.ResponseWriter, r *http.Request, actor registrati
 	var out any
 	var err error
 	switch r.Method + " " + r.URL.Path {
+	case "GET /api/route-options":
+		status, lookupErr := c.network.send(r.Context(), networkCommand{Action: "dnsStatus"})
+		// An older helper can still preview an explicit exception.
+		if lookupErr != nil || status.DNSBlock == "" {
+			status.DNSBlock = "unknown"
+		}
+		out = map[string]string{"dnsBlock": status.DNSBlock}
 	case "GET /api/state":
 		var state map[string]any
 		if actor.Role == roleAdmin {
 			state, err = c.state(r.Context())
 			if err == nil {
 				state["sshReturn"] = c.sshStatus(r.Context())
-				state["network"] = c.networkState(r.Context())
+				state["recovery"] = c.recovery.snapshot()
 			}
 		} else {
 			state = c.readerState(actor)
@@ -501,6 +541,16 @@ func (c *console) panel(w http.ResponseWriter, r *http.Request, actor registrati
 		if err == nil {
 			state["access"] = map[string]string{"role": actor.Role, "device": actor.ID, "label": actor.Label}
 			out = state
+		}
+	case "POST /api/setup":
+		var q setupRequest
+		if err = decode(w, r, &q); err == nil {
+			out, err = c.setup(r.Context(), q)
+		}
+	case "POST /api/queue-preview":
+		var q queuePreview
+		if err = decode(w, r, &q); err == nil {
+			out, err = c.previewQueue(q)
 		}
 	case "POST /api/clients":
 		var q clientChange

@@ -32,6 +32,9 @@ func packageVersion() string {
 	}
 	base := strings.TrimSpace(string(data))
 	version := strings.Replace(base, "~rc", "-rc.", 1)
+	if release, local, ok := strings.Cut(version, "+local"); ok {
+		return release + " · локальная сборка " + local
+	}
 	if exe != releaseLib+"server" {
 		if base != localPackageBase {
 			return ""

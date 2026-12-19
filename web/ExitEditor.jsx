@@ -1,11 +1,11 @@
 import {SetupDrawer} from './SetupDrawer.jsx'
 import React, {useEffect, useState} from 'react'
-import {Autocomplete, Alert, Button, Loader, SegmentedControl, TextInput} from '@mantine/core'
+import {Alert, Button, Loader, SegmentedControl, TextInput} from '@mantine/core'
 import {ChevronRight, Plus, RefreshCw, Shield, Trash2} from 'lucide-react'
 import {ReviewActions,wantsReview} from './ReviewActions.jsx'
 import {dependencies,kindOf,outletDraft} from './outlets.mjs'
 
-function Choices({api,cfg,choose}) {
+function Choices({api,cfg,d,choose}) {
   const [list,setList]=useState(null)
   const [error,setError]=useState('')
   const [attempt,retry]=useState(0)
@@ -19,20 +19,23 @@ function Choices({api,cfg,choose}) {
   },[attempt])
   const loading=!list&&!error
   return <div className="stack">
-    <p>Выберите VPN, установленный на сервере. Если его нет в списке, запустите VPN на сервере и нажмите «Обновить».</p>
+    <p>Выберите действующий туннель. Если его нет в списке, подключите VPN на сервере и обновите список.</p>
     <div className="line"><b>На сервере</b><span className="spacer"/>
       <Button size="xs" variant="subtle" disabled={loading} leftSection={<RefreshCw size={14}/>} onClick={()=>retry(attempt+1)}>Обновить</Button>
     </div>
     {loading&&<div className="line"><Loader size="xs"/>Поиск VPN…</div>}
     {error&&<Alert color="orange">{error}</Alert>}
-    {list?.length===0&&<small>VPN не найдены. Подключите туннель и обновите список или укажите интерфейс вручную.</small>}
+    {list?.length===0&&<small>Нет активных туннелей.</small>}
     {list?.map(item=>{
       const used=Object.entries(cfg.exits).some(([id,e])=>{
-        const kind=cfg.exitEdits?.[id]?.kind || kindOf(e)
-        return kind===item.kind && kind!=='manual' || item.device && item.device===e.device || item.address && item.address===e.address
+        return item.autoLink && item.autoLink===e.autoLink ||
+          item.autoLink && item.unit && item.unit===e.service ||
+          item.device && (item.device===e.device || d.exits?.find(row=>row.id===id)?.devices?.includes(item.device)) ||
+          item.address && item.address===e.address
       })
-      return <button key={item.kind+item.name} className="outletChoice" disabled={used} onClick={()=>choose({...item,options:list.filter(v=>v.kind==='manual'&&v.address)})}>
-        <Shield size={20}/><span><b>{item.name}</b><small>{used?'Уже добавлен':item.device?'Интерфейс · '+item.device:'Установлен · туннель не обнаружен'}</small></span>
+      return <button key={item.device} className="outletChoice" disabled={!!used} onClick={()=>choose(item)}>
+        <Shield size={20}/><span><b>{item.name}</b>
+        <small>{[item.device!==item.name&&item.device,item.address,used?'Уже добавлен':item.autoLink?'Автоматически':'Вручную'].filter(Boolean).join(' · ')}</small></span>
         {!used&&<ChevronRight size={17}/>}
       </button>
     })}
@@ -42,15 +45,22 @@ function Choices({api,cfg,choose}) {
 
 function Editor({id,cfg,d,patch,initial,back,close}) {
   const old=cfg.exits[id]
-  const kind=initial?.kind || cfg.exitEdits?.[id]?.kind || kindOf(old)
+  const existing=initial?.kind || cfg.exitEdits?.[id]?.kind || kindOf(old)
+  const [mode,selectMode]=useState(existing==='auto'?'auto':old?.address?'address':'device')
+  const kind=mode==='auto'?'auto':existing==='auto'?'manual':existing
+  const byAddress=mode==='address'
+  const managedDevice=!!old?.verifyPeerLog&&!!old?.device
+  const managedAddress=!!old?.service&&!!old?.address&&kind!=='auto'
+  const owner=d.exits?.find(row=>row.id===id)?.observed?.unit
+  const identity=initial?.autoLink||old?.autoLink||(owner&&existing==='manual'?'unit:'+owner:null)
+  const current=d.exits?.find(row=>row.id===id)?.devices?.[0]
   const [value,set]=useState({
     name:old?cfg.routing.names[id]:initial.name||'',
-    device:old?.device||initial?.device||'',
+    device:old?.device||initial?.device||current||'',
     address:old?.address||initial?.address||'',
     peer:old?.peer||initial?.peer||'',
     probe:old?.probe||'https://example.org/'
   })
-  const [byAddress,mode]=useState(!!old?.address)
   const [remove,ask]=useState(false)
   const [error,warn]=useState('')
   const locked=!!old?.gatewayHost || !!id&&id===d.peerRoute?.id
@@ -65,9 +75,13 @@ function Editor({id,cfg,d,patch,initial,back,close}) {
         if(!form.name)throw Error('Укажите название')
         const url=new URL(form.probe)
         if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error('Укажите HTTPS-адрес без параметров и логина')
+        if(kind==='auto'){
+          form.autoLink=identity
+          form.physical=old?!!old.transport:!!initial.physical
+        }
         if(kind==='manual') form[byAddress?'device':'address']=''
-        if((kind==='manual'&&!byAddress||kind==='amnezia')&&(form.device==='lo'||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$/.test(form.device)))throw Error('Проверьте имя интерфейса Linux')
-        const ip=kind==='amnezia'?form.peer:kind==='sota'||kind==='manual'&&byAddress?form.address:null
+        if((kind==='manual'&&!byAddress||managedDevice)&&(form.device==='lo'||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$/.test(form.device)))throw Error('Проверьте имя интерфейса Linux')
+        const ip=managedDevice?form.peer:managedAddress||kind==='manual'&&byAddress?form.address:null
         if(ip!==null && (ip.split('.').length!==4||ip.split('.').some(x=>!/^\d{1,3}$/.test(x)||Number(x)>255)))throw Error('Проверьте IPv4')
       }
       patch(outletDraft(cfg,d.config,id,remove?null:{...form,kind}),wantsReview(ev),close)
@@ -79,19 +93,26 @@ function Editor({id,cfg,d,patch,initial,back,close}) {
       VPN останется на сервере. Удаление вступит в силу после применения черновика.
     </Alert>:<>
       {field('name','Название',{maxLength:80,autoFocus:true})}
-      {kind==='ngate'&&<small>NetworkManager определит туннель NGate даже при смене номера интерфейса. Сервер проверит прямое подключение к шлюзу.</small>}
-      {kind==='manual'&&<>
-        <SegmentedControl fullWidth data={[{value:'device',label:'Интерфейс'},{value:'address',label:'IPv4 туннеля'}]}
-          value={byAddress?'address':'device'} onChange={v=>mode(v==='address')}/>
-        <small>Для самостоятельного туннеля выберите стабильное имя или адрес. Номера tun0 и tun1 могут меняться.</small>
+      {old?.nmConnection&&<small>Интерфейс определяется через NetworkManager. Сохраняется проверка прямого подключения к шлюзу.</small>}
+      {old?.service&&kind!=='auto'&&<small>Служба · {old.service}</small>}
+      {initial?.warning&&<Alert color="orange">{initial.warning}</Alert>}
+      {(existing==='manual'||existing==='auto')&&<>
+        {(existing!=='auto'||!old?.transport)&&<SegmentedControl fullWidth aria-label="Привязка туннеля"
+          data={[...(identity?[{value:'auto',label:'Автоматически'}]:[]),{value:'device',label:'Интерфейс'},{value:'address',label:'IPv4'}]}
+          value={mode} onChange={selectMode}/>}
+        {mode==='auto'?<>
+          <div><b>{identity.startsWith('unit:')?'Служба':'Профиль NetworkManager'}</b>
+            <div>{identity.replace(/^(unit|nm):/,'')}</div>
+            <small>{[current||initial?.device||'Нет активного туннеля', initial?.address].filter(Boolean).join(' · ')}</small>
+          </div>
+          {!old&&initial?.physical&&d.network?.automatic&&<small>Маршрут до шлюза создастся автоматически. Изменить его или отключить можно в разделе «Системные маршруты».</small>}
+          {!old&&initial?.physical&&!d.network?.automatic&&<small>Автоматический маршрут недоступен. Проверьте сетевой помощник в разделе «Системные маршруты».</small>}
+          <small>При переподключении сервер сам найдёт туннель и его DNS. Если совпадений несколько, подключение останется недоступным.</small>
+        </>:<small>{byAddress?'Используйте локальный IPv4 туннеля. При смене адреса обновите привязку.':'Выбирайте постоянное имя. Номер tun может достаться другому VPN.'}</small>}
       </>}
-      {(kind==='manual'&&!byAddress||kind==='amnezia')&&field('device','Интерфейс Linux',{placeholder:'wg0',maxLength:15,disabled:locked})}
-      {kind==='manual'&&byAddress&&field('address','IPv4 туннеля',{placeholder:'10.0.0.2'})}
-      {kind==='sota'&&<Autocomplete label="IPv4 туннеля" required value={value.address}
-        data={[...new Set((initial?.options||[]).map(v=>v.address))]}
-        description={'Сверьте адрес в режиме Tunnel. '+(initial?.options||[]).map(v=>v.device+' · '+v.address).join(', ')}
-        onChange={address=>{set({...value,address});warn('')}}/>}
-      {kind==='amnezia'&&field('peer','IPv4 сервера Amnezia',{disabled:locked,description:initial&&!initial.peer?'Подключите Amnezia один раз и обновите список или укажите адрес узла.':'Сверяется с последним шлюзом в журнале службы. При смене узла обновите адрес.'})}
+      {(kind==='manual'&&!byAddress||managedDevice)&&field('device','Интерфейс Linux',{placeholder:'wg0',maxLength:15,disabled:locked})}
+      {(kind==='manual'&&byAddress||managedAddress)&&field('address','IPv4 туннеля',{placeholder:'10.0.0.2'})}
+      {managedDevice&&field('peer','IPv4 сервера VPN',{disabled:locked,description:'Сверяется с последним шлюзом в журнале службы.'})}
       {field('probe','Адрес для проверки',{type:'url',placeholder:'https://example.org/',description:'Сайт, доступный через этот выход по HTTPS'})}
       {!old&&<small>Подключение появится в списке для правил. Общая очередь останется прежней.</small>}
       {locked&&<small>Привязкой управляет системная служба.</small>}
@@ -110,7 +131,7 @@ function Editor({id,cfg,d,patch,initial,back,close}) {
 
 export default function ExitEditor({id,close,...props}) {
   const [initial,choose]=useState(null)
-  return <SetupDrawer opened reviewable onClose={close} step={id||initial?2:1} labels={['Выбор VPN','Параметры','Проверка']} title={id?'Изменить выход':'Добавить подключение'}>
+  return <SetupDrawer opened reviewable onClose={close} step={id||initial?2:1} labels={['Туннель','Параметры','Проверка']} title={id?'Изменить выход':'Добавить подключение'}>
     {id||initial ? <Editor {...props} id={id} initial={initial} back={()=>choose(null)} close={close}/>
       :<Choices {...props} choose={choose}/>}
   </SetupDrawer>

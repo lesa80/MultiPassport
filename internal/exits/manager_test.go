@@ -12,7 +12,7 @@ import (
 
 func pilot(t *testing.T) Config {
 	t.Helper()
-	file, err := os.Open("../../deploy/vpn.example.json")
+	file, err := os.Open("../../internal/exits/testdata/legacy-vpn.json")
 	if err != nil {
 		t.Fatal(err)
 	}

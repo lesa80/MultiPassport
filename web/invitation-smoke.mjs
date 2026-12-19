@@ -8,7 +8,7 @@ const external = '203.0.113.10:9999'
 const state = {
   host: 'server', revision: 'a', history: {events: []}, devices: {}, clients: [],
   serverInfo: {name: 'Home', external}, pairAddress: local, pairEnabled: true, dns: {}, exits: [],
-  config: {rules: [], groups: {}, routing: {names: {}, chains: {}}, exits: {}},
+  config: {rules: [], groups: {default:['p']}, routing: {names: {default:'Сеть'}, chains: {p:['direct']}}, exits: {}},
 }
 const browser = await chromium.launch()
 try {
@@ -46,21 +46,30 @@ try {
   await page.getByRole('button', {name:'Сохранить и применить', exact:true}).click()
   await page.getByRole('button', {name:'Сохранить и применить', exact:true}).waitFor({state:'hidden'})
   assert.deepEqual(state.serverInfo, {name:'Дом',external})
-  for (const mode of ['Локальный', 'Внешний', 'Оба']) {
+  for (const mode of ['В сети сервера', 'Через интернет', 'Оба']) {
     await page.goto('http://localhost/#clients')
     await page.reload()
     await page.getByRole('button', {name: 'Добавить устройство'}).click()
     const dialog = page.getByRole('dialog')
     assert.ok(await page.locator('.brand img').evaluate(img => img.naturalWidth > 0))
     await dialog.getByLabel('Имя устройства').fill('Phone')
+    assert.equal(await dialog.getByLabel('Доступ · Сеть').count(),0)
     await dialog.getByText(mode, {exact:true}).click()
     const input = dialog.getByLabel('Внешний IPv4 и порт')
     assert.equal(await input.count(), 0)
-    assert.equal((await dialog.innerText()).includes(external),mode !== 'Локальный')
-    if (mode === 'Внешний') assert.ok(!(await dialog.innerText()).includes(local))
+    assert.equal(await dialog.locator('details,textarea').count(),0)
+    assert.equal(await dialog.getByLabel('Ограничить по локальному IP клиента').count(),0)
+    assert.equal(await dialog.getByRole('switch',{name:'Веб-панель извне'}).count(),mode==='В сети сервера'?0:1)
+    await dialog.getByRole('switch',{name:'Интернет вне правил'}).click()
+    if(mode==='Оба'){
+      await page.setViewportSize({width:390,height:790})
+      assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+    }
     const last=request
     await dialog.getByRole('button',{name:'Проверить изменения'}).click()
     await dialog.locator('.setupSummary').waitFor()
+    assert.equal((await dialog.innerText()).includes(external),mode!=='В сети сервера')
+    assert.equal((await dialog.innerText()).includes(local),mode!=='Через интернет')
     assert.equal(request,last)
     await dialog.getByRole('button',{name:'Назад'}).click()
     assert.equal(await dialog.getByLabel('Имя устройства').inputValue(),'Phone')
@@ -68,8 +77,13 @@ try {
     await dialog.getByRole('button', {name: 'Получить код'}).click()
     const qr = page.locator('svg').filter({has: page.locator('title', {hasText:'Одноразовая привязка'})})
     await qr.waitFor()
-    assert.equal(request.external, mode !== 'Локальный')
-    assert.equal(request.externalOnly, mode === 'Внешний')
+    assert.equal(request.external, mode !== 'В сети сервера')
+    assert.equal(request.externalOnly, mode === 'Через интернет')
+    assert.equal(request.public,true)
+    assert.equal(request.private,false)
+    assert.equal(request.tun,true)
+    assert.deepEqual(request.checks,[])
+    assert.equal(request.localGroups,false)
     assert.equal(request.externalPanel, false)
     assert.equal(request.externalAddress, undefined)
     if (process.env.MP_TEST_QR && mode === 'Оба') await qr.screenshot({path: process.env.MP_TEST_QR, animations: 'disabled'})

@@ -12,6 +12,12 @@ def release(tag, prerelease=True):
 
 
 class UpdateTests(unittest.TestCase):
+    def test_local_deb_uses_base_for_comparison_only(self):
+        with patch.object(update, "command", return_value="installed 2.3.0~rc3+local1"):
+            self.assertEqual(update.installed(), "v2.3.0-rc.3")
+        with self.assertRaises(update.UpdateError):
+            update.order("v2.3.0-rc.3+local1")
+
     def test_channels_and_architecture(self):
         rows = [release("v2.3.0-rc.10"), release("v2.3.0-rc.2"), release("android-v5.0.0-14", False),
                 release("macos-v8.0.0-1"), dict(release("v9.0.0", False), draft=True),

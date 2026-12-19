@@ -1,0 +1,27 @@
+{
+  "timeoutSeconds": 6,
+  "exits": {
+    "direct": {"type":"physical", "probe":"https://example.org/"},
+    "ngate": {
+      "type":"vpn", "service":"ngatetun.service", "transport":"direct",
+      "gatewayHost":"vpn.corp.example.org", "gatewayClient":"/opt/cprongate/ngateclient",
+      "nmConnection":"NGate VPN Tunnel ({device})", "probe":"https://mail.corp.example.org/"
+    },
+    "amnezia": {
+      "type":"vpn", "service":"AmneziaVPN.service", "device":"amn0",
+      "transport":"sota", "peer":"203.0.113.42", "verifyPeerLog":true,
+      "trayExecutable":"/opt/AmneziaVPN/bin/AmneziaVPN", "probe":"https://chatgpt.com/"
+    },
+    "sota": {
+      "type":"vpn", "service":"sota-connect.service",
+      "address":"172.19.0.1", "transport":"direct", "wifiOnly":true,
+      "trayExecutable":"/usr/lib/sota-connect/sotavpn", "probe":"https://www.youtube.com/"
+    }
+  },
+  "groups": {
+    "corporate":["ngate"],
+    "external":["amnezia","sota"],
+    "secondary":["sota"],
+    "default":["direct"]
+  }
+}

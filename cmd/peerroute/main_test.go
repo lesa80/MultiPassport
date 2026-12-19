@@ -12,7 +12,7 @@ import (
 )
 
 func TestAuthorization(t *testing.T) {
-	f, err := os.Open("../../deploy/vpn.example.json")
+	f, err := os.Open("../../internal/exits/testdata/legacy-vpn.json")
 	if err != nil {
 		t.Fatal(err)
 	}

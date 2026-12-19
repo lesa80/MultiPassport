@@ -9,6 +9,7 @@ import (
 )
 
 type Result struct {
+	DNSTimeout  bool     `json:"dnsTimeout,omitempty"`
 	Group       string   `json:"group,omitempty"`
 	TriedGroups []string `json:"triedGroups,omitempty"`
 	ChainID     string   `json:"chain,omitempty"`
@@ -108,9 +109,21 @@ func (c Config) attemptQueue(ctx context.Context, groups []string, target string
 					return nil, result, err
 				}
 				attempt, stop := context.WithTimeout(ctx, c.Timeout())
+				// Do not delay a configured fallback. A single VPN with one
+				// resolver may use the remaining dial budget to recover.
+				if len(groups) == 1 && len(order) == 1 && len(devices) == 1 && e.Type == "vpn" && len(path) > 0 {
+					for _, l := range links {
+						if l.Device == dev && l.Index > 0 {
+							attempt = context.WithValue(attempt, dnsRetryKey{}, dnsRetry{l.Index, func(ctx context.Context) bool { return c.CheckPath(ctx, id, path) == nil }})
+							break
+						}
+					}
+				}
 				conn, err := dial(e, attempt, dev, target)
 				stop()
 				if err != nil {
+					var timeout *resolverTimeout
+					result.DNSTimeout = errors.As(err, &timeout)
 					failure(fmt.Sprintf("%s/%s: %v", id, dev, err))
 					continue
 				}
@@ -123,6 +136,7 @@ func (c Config) attemptQueue(ctx context.Context, groups []string, target string
 					}
 				}
 				candidate := result
+				candidate.DNSTimeout = false
 				if ok {
 					candidate.Group = via
 				}

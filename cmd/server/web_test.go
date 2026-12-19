@@ -16,7 +16,7 @@ import (
 
 func fixture(t *testing.T) *console {
 	t.Helper()
-	raw, err := os.ReadFile("../../deploy/vpn.example.json")
+	raw, err := os.ReadFile("../../internal/exits/testdata/legacy-vpn.json")
 	if err != nil {
 		t.Fatal(err)
 	}

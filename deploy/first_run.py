@@ -92,6 +92,7 @@ def create(name: str, address: str, port: int, external: str, autostart: bool, l
         "names": {"default": "Физическая сеть", "path-1": "Авто", "direct": "Авто",
                   "wifi:direct": "Wi-Fi", "lan:direct": "LAN"},
     }
+    profile["firstRun"] = True
     profile["rules"] = []
     if legacy:
         profile["rules"].append({"match": "example.org", "port": 443, "via": "default"})

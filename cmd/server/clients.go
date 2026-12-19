@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -29,6 +30,10 @@ import (
 func (r registration) tunAllowed() bool { return r.TUN || len(r.Checks) > 0 }
 
 type registration struct {
+	// A nil queue inherits. A non-nil empty queue is deliberately closed.
+	DeviceQueue     []string               `json:"deviceQueue"`
+	UseShared       bool                   `json:"useShared,omitempty"` // explicit reset of a pre-queues binding
+	InterfaceAccess *interfaceAccess       `json:"interfaceAccess,omitempty"`
 	TUN             bool                   `json:"tun,omitempty"`
 	RulesOnly       []string               `json:"rulesOnly,omitempty"`
 	LocalGroups     bool                   `json:"localGroups"`
@@ -57,6 +62,8 @@ type invitation struct {
 	until time.Time
 }
 type presence struct {
+	ClientQueue   []string `json:"clientQueue"`
+	queueRevision string
 	Diagnostics
 	Version string `json:"version"`
 	Mode    string `json:"mode"`
@@ -94,7 +101,11 @@ type registry struct {
 }
 
 func (r registration) profile() enrollment {
-	return enrollment{tun: r.tunAllowed(), settings: r.Settings, Device: r.ID, Source: r.Source, Listen: r.Listen, Checks: r.Checks, BindingRevision: r.Revision, PublicTCP: r.Public, allowPrivate: r.Private, localGroups: r.LocalGroups, rulesOnly: r.RulesOnly, managed: true, external: r.External, externalOnly: r.ExternalOnly, externalPanel: r.ExternalPanel}
+	queue := r.DeviceQueue
+	if queue == nil && !r.UseShared && r.InterfaceAccess != nil {
+		queue = append([]string{}, r.InterfaceAccess.Queue...)
+	}
+	return enrollment{serial: r.Serial, queue: queue, access: r.InterfaceAccess, tun: r.tunAllowed(), settings: r.Settings, Device: r.ID, Source: r.Source, Listen: r.Listen, Checks: r.Checks, BindingRevision: r.Revision, PublicTCP: r.Public, allowPrivate: r.Private, localGroups: r.LocalGroups, rulesOnly: r.RulesOnly, managed: true, external: r.External, externalOnly: r.ExternalOnly, externalPanel: r.ExternalPanel}
 }
 func (b *registry) profiles(cfg exits.Config, records map[string]registration) ([]enrollment, error) {
 	result := slices.Clone(b.legacy)
@@ -211,6 +222,11 @@ func loadClients(path string, cfg exits.Config, files []string, profiles []enrol
 }
 
 type clientChange struct {
+	DeviceQueue                           []string
+	UseShared                             bool
+	InterfaceAccess                       *interfaceAccess
+	InheritAccess                         bool
+	AccessRevision                        string
 	TUN                                   *bool
 	RulesOnly                             []string
 	LocalGroups                           *bool
@@ -268,6 +284,13 @@ func (c *console) manageClient(q clientChange) (any, error) {
 	disconnect := false
 	var pending invitation
 	switch q.Action {
+	case "queue":
+		if q.AccessRevision != c.cfg.Revision() || q.UseShared != (q.DeviceQueue == nil) || q.LocalGroups == nil {
+			return nil, errors.New("обновите список интерфейсов и укажите порядок")
+		}
+		r.DeviceQueue = slices.Clone(q.DeviceQueue)
+		r.UseShared = q.UseShared && r.InterfaceAccess != nil
+		r.LocalGroups = *q.LocalGroups
 	case "create", "edit":
 		if q.Role != "" {
 			r.Role = q.Role
@@ -285,6 +308,12 @@ func (c *console) manageClient(q clientChange) (any, error) {
 				}
 			}
 			r.RulesOnly = slices.Clone(q.RulesOnly)
+		}
+		if q.InheritAccess || q.InterfaceAccess != nil {
+			if q.AccessRevision != c.cfg.Revision() || q.InheritAccess && q.InterfaceAccess != nil {
+				return nil, errors.New("обновите схему интерфейсов перед сохранением")
+			}
+			r.InterfaceAccess = q.InterfaceAccess
 		}
 		if q.External != nil {
 			r.External = *q.External
@@ -346,7 +375,7 @@ func (c *console) manageClient(q clientChange) (any, error) {
 		}
 		if ok {
 			old := b.records[r.ID]
-			disconnect = old.ExternalOnly != r.ExternalOnly || old.ExternalPanel && !r.ExternalPanel || old.External && !r.External || r.Revision != old.Revision || r.Source != old.Source || old.Private && !r.Private || old.Public != "" && r.Public == ""
+			disconnect = !reflect.DeepEqual(old.InterfaceAccess, r.InterfaceAccess) || !slices.Equal(old.RulesOnly, r.RulesOnly) || old.ExternalOnly != r.ExternalOnly || old.ExternalPanel && !r.ExternalPanel || old.External && !r.External || r.Revision != old.Revision || r.Source != old.Source || old.Private && !r.Private || old.Public != "" && r.Public == ""
 		}
 	case "settings":
 		if q.Settings == nil || r.Blocked {
@@ -415,12 +444,17 @@ func (c *console) manageClient(q clientChange) (any, error) {
 	if err := c.saveClients(next); err != nil {
 		return nil, err
 	}
+	if q.Action == "queue" || q.Action == "edit" {
+		p := b.seen[r.ID]
+		p.ClientQueue = nil
+		b.seen[r.ID] = p
+	}
 	if q.Action == "edit" {
 		p := b.seen[r.ID]
 		p.Diagnostics = Diagnostics{Runtime: p.Runtime, Updated: p.Updated}
 		b.seen[r.ID] = p
 	}
-	if q.Action != "settings" {
+	if q.Action != "settings" && q.Action != "queue" {
 		delete(b.invites, r.ID)
 	}
 	if !pending.until.IsZero() {
@@ -469,6 +503,9 @@ func (c *console) clientList() ([]clientInfo, map[string]string) {
 			continue
 		}
 		d := clientInfo{registration: r, deviceTotals: c.history.totals[id], presence: b.seen[id], Paired: len(r.Certificate) > 0}
+		if d.ClientQueue != nil && d.queueRevision != c.cfg.Revision() {
+			d.ClientQueue = nil
+		}
 		d.Certificate = nil
 		d.Revision = ""
 		if cert, err := x509.ParseCertificate(r.Certificate); err == nil {

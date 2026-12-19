@@ -198,13 +198,13 @@ func (c Config) Plan() (map[string]Parent, error) {
 		for i, step := range steps {
 			id, kind := physicalStep(step)
 			e, ok := c.Exits[id]
-			standalone := len(steps) == 1 && e.Type == "vpn" && e.Transport == ""
+			standalone := i == 0 && e.Type == "vpn" && (e.SystemTransport() || len(steps) == 1 && e.Transport == "")
 			if !ok || seen[id] || kind != "" && e.Type != "physical" || (i == 0) != (e.Type == "physical") && !standalone {
 				return nil, fmt.Errorf("«%s» — сначала физическая сеть, затем VPN без повторов", r.Names[key])
 			}
 			seen[id] = true
-			if i > 0 {
-				if e.Transport == "" || e.HTTPProxy != "" || e.GatewayClient != "" && prev != e.Transport {
+			if i > 0 || standalone && e.SystemTransport() {
+				if e.Transport == "" && !e.SystemTransport() || e.HTTPProxy != "" || e.GatewayClient != "" && prev != e.Transport {
 					return nil, fmt.Errorf("«%s» — транспорт %s закреплён службой", r.Names[key], r.Names[id])
 				}
 				if used[key] && (id != pair.ID || key == pair.Selected(c)) {

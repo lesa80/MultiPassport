@@ -630,13 +630,14 @@ class MainActivity : ComponentActivity() {
         if (g.groups.isEmpty()) return
         if (g.active.isEmpty())
             Text(
-                "Общая очередь пуста. Запросы без своего маршрута отклоняются.",
+                "Очередь пуста. Запросы без своего маршрута отклоняются.",
                 Modifier.padding(bottom = 12.dp),
                 color = MaterialTheme.colorScheme.error,
             )
         if (g.disabled.isNotEmpty())
             Text(
-                "Для правил с выключенным основным подключением соединения и DNS идут напрямую с телефона.",
+                if (g.queueOnly) "Выключенные интерфейсы пропускаются в очереди. Явные правила сохраняются."
+                else "Для правил с выключенным основным подключением соединения и DNS идут напрямую с телефона.",
                 Modifier.padding(bottom = 12.dp),
                 fontSize = 14.sp,
             )
@@ -657,7 +658,7 @@ class MainActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (shared) "Общая очередь" else "Только для правил",
+                    if (shared) "Очередь" else if (g.queueOnly) "Вне очереди" else "Только для правил",
                     Modifier.weight(1f),
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -758,7 +759,7 @@ class MainActivity : ComponentActivity() {
                                         TextButton(
                                             onClick = { move(if (shared) -1 else g.queue.size) }
                                         ) {
-                                            Text(if (shared) "Только для правил" else "В очередь")
+                                            Text(if (!shared) "В очередь" else if (g.queueOnly) "Убрать из очереди" else "Только для правил")
                                         }
                                     }
                             }
@@ -776,7 +777,8 @@ class MainActivity : ComponentActivity() {
                 title = { Text("Выключить «${group.name}»?") },
                 text = {
                     Text(
-                        "Если это подключение первое в явном правиле, соединение и DNS пойдут напрямую с телефона. Связанные соединения закроются."
+                        if (g.queueOnly) "Запросы по очереди пропустят этот интерфейс. Явные правила продолжат работать."
+                        else "Если это подключение первое в явном правиле, соединение и DNS пойдут напрямую с телефона. Связанные соединения закроются."
                     )
                 },
                 confirmButton = {

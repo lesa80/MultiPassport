@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +24,14 @@ type transportEdit struct {
 func editTransports(cfg exits.Config, edits map[string]transportEdit) error {
 	for id, edit := range edits {
 		e, ok := cfg.Exits[id]
+		if ok && e.SystemTransport() && edit.Peer == nil {
+			if edit.Transport == "" && (edit.WiFiOnly == nil || !*edit.WiFiOnly) {
+				e.Service, e.Transport, e.WiFiOnly = "", "", false
+				cfg.Exits[id] = e
+				continue
+			}
+			e.Service = strings.TrimPrefix(e.AutoLink, "unit:")
+		}
 		if !ok || e.Type != "vpn" || e.HTTPProxy != "" || e.Service == "" {
 			return fmt.Errorf("нельзя менять транспорт выхода %s", id)
 		}

@@ -4,7 +4,7 @@ import { Trash2 } from 'lucide-react'
 
 export default function SSHReturn({ status, api, refresh, Box, Facts }) {
   const [dialog, setDialog] = useState(null)
-  const [port, setPort] = useState(22)
+  const [port, setPort] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -22,7 +22,7 @@ export default function SSHReturn({ status, api, refresh, Box, Facts }) {
 
   function edit(action) {
     setDialog({ action, revision })
-    setPort(status.port || 22)
+    setPort(status.port || '')
     setError('')
     setNotice('')
   }
@@ -71,9 +71,9 @@ export default function SSHReturn({ status, api, refresh, Box, Facts }) {
         ? 'Выключить обратный маршрут SSH?' : 'Обратный маршрут SSH'}>
       <div className="stack">
         {action === 'enable' ? <>
-          <NumberInput label="Локальный TCP-порт SSH" description="Укажите порт на сервере. При пробросе 9022 → 22 укажите 22."
+          <NumberInput label="Локальный TCP-порт SSH" description="Укажите порт, на котором SSH принимает подключения на сервере."
             value={port} onChange={setPort} min={1} max={65535} clampBehavior="none" allowDecimal={false}
-            allowNegative={false} error={!valid && 'Введите целое число от 1 до 65535'} disabled={busy}/>
+            allowNegative={false} placeholder="1–65535" error={port!=='' && !valid && 'Введите целое число от 1 до 65535'} disabled={busy}/>
           <Text size="sm">Изменится только маршрут ответов. Порт в sshd и проброс на роутере останутся прежними.</Text>
         </> : <Text size="sm">Правило и его маршруты будут сняты. {action === 'remove'
           ? 'Сохранённый порт будет удалён. Помощник останется доступен для повторной настройки.'

@@ -8,7 +8,7 @@ execFileSync(process.env.PYTHON || 'python3',
   ['../tools/notices.py','Linux','--output','../build/bin/NOTICES.txt'], {stdio:'inherit'})
 const {web} = JSON.parse(readFileSync('../licenses/inventory.json','utf8'))
 const result = await build({
-  entryPoints:['app.jsx'], loader:{'.svg':'dataurl','.txt':'text'},
+  entryPoints:['app.jsx'], loader:{'.help.css':'text','.html':'text','.svg':'dataurl','.txt':'text'},
   bundle:true, minify:true, outfile:'../cmd/server/static/app.js',
   define:{'process.env.NODE_ENV':'"production"'}, metafile:true, write:false
 })

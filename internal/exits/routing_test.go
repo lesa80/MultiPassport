@@ -14,7 +14,7 @@ import (
 
 func exampleProfile(t *testing.T) Config {
 	t.Helper()
-	f, err := os.Open("../../deploy/vpn.example.json")
+	f, err := os.Open("../../internal/exits/testdata/legacy-vpn.json")
 	if err != nil {
 		t.Fatal(err)
 	}

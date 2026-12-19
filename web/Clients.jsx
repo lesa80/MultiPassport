@@ -8,7 +8,6 @@ import {
   Button,
   Drawer,
   Tabs,
-  MultiSelect,
   SegmentedControl,
   Select,
   Switch,
@@ -17,6 +16,7 @@ import {
 } from '@mantine/core'
 import { Monitor, Plus, Copy, ArrowRight, KeyRound, Settings2, Ban, Trash2 } from 'lucide-react'
 import Grid from './Grid'
+import {customOrder} from './interfaceAccess.mjs'
 import { ClientSettings, ClientDiagnostics } from './ClientRuntime'
 import './clients.css'
 
@@ -68,7 +68,7 @@ const actions = {
     'Доступ и накопленные счётчики будут удалены. Для повторного подключения потребуется новая регистрация.',
   ],
 }
-export default function Clients({ caption, d, api, refresh, Box, configuring, configure, initialDevice, runtime, jump, size }) {
+export default function Clients({ autoCreate,caption, d, api, refresh, Box, configuring, configure, initialDevice, runtime, jump, size }) {
   const [review, reviewAccess] = useState(null)
   const [selected, S] = useState(initialDevice||''),
     [form, F] = useState(null)
@@ -79,15 +79,13 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
   const rows = d.clients || [],
     current = rows.find((r) => r.id === selected)
   const rules = ruleRows(d.config.rules || [])
-  const groupName = id => d.config.routing?.names?.[id] || id
-  const groups = Object.keys(d.config.groups || {}).map(value => ({value, label: groupName(value)}))
   const own = (r) => rules.filter((x) => x.device === r.id)
   const general = rules.filter((x) => !x.device && !x.disabled)
-  const open = (action, r = {}, diagnostics=false) => {
+  const open = (action, r = {}) => {
     E('')
     reviewAccess(null)
     F({
-      action,diagnostics,
+      action,
       id: r.id,
       serial: r.serial,
       role: r.role || 'client',
@@ -95,7 +93,6 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
       source: r.source || '',
       private: !!r.private,
       localGroups: !!r.localGroups,
-      rulesOnly: (r.rulesOnly || []).filter(id => groups.some(g => g.value === id)),
       external: !!r.external,
       externalOnly: !!r.externalOnly,
       externalPanel: !!r.externalPanel,
@@ -104,6 +101,7 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
       checks: r.checks?.length ? r.checks.join('\n') : '',
     })
   }
+  React.useEffect(()=>{if(autoCreate&&d.pairEnabled)open('create')},[])
   async function submit(e) {
     e.preventDefault()
     if(busy)return
@@ -116,7 +114,7 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
     B(true)
     E('')
     try {
-      const { tun, diagnostics, ...values } = form
+      const { tun, ...values } = form
       if (['create','edit'].includes(act) && values.external && !d.serverInfo?.external && !(form.id && current?.external && (!values.externalOnly || current.externalAddress)))
         throw new Error('Сначала укажите внешний адрес в настройках сервера')
       const res = await api('clients', {
@@ -179,13 +177,12 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
     { id: 'up', title: 'Отправлено', value: (r) => r.up, text: (r) => size(r.up), desc: true, hidden: true },
   ]
   const act = form?.action
-  const firstAccess=act==='create'&&!general.length
-  const legacySite=(d.config.rules||[]).find(r=>!r.disabled&&!r.device&&!r.app&&
-    /^[a-z0-9.-]+[.][a-z]{2,}$/i.test(r.match||'')&&!r.match.startsWith('.')&&
-    (!r.port||r.port===443)&&r.protocol!=='udp'&&!r.localInterface)?.match
-  const legacyTarget=legacySite&&legacySite+':443'
+  const adding=act==='create'
+  const saved=form?.id===current?.id?current:null
+  const outside=d.serverInfo?.external||saved?.externalAddress
+  const needsRules=form&&!form.public&&!general.length&&!own(form).some(x=>!x.disabled)
   const localAddress=form?.externalOnly?'':current&&current.id===form?.id?current.listen:d.pairAddress
-  const externalAddress=form?.external?(d.serverInfo?.external||current?.externalAddress):''
+  const externalAddress=form?.external?outside:''
   const addressChanged=!!review&&(localAddress!==review.local||externalAddress!==review.external)
   const back=()=>{E('');reviewAccess(null)}
   const invited = invite && rows.find((x) => x.id === invite.id)
@@ -236,7 +233,7 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
                 <ClientSettings r={current} api={api} refresh={refresh} edit={()=>open('edit',current)}/>
               </Tabs.Panel>
               <Tabs.Panel value="runtime">
-                <ClientDiagnostics r={current} api={api} refresh={refresh} stamp={stamp} log={()=>jump('log',current.id)} edit={()=>open('edit',current,true)}/>
+                <ClientDiagnostics r={current} api={api} refresh={refresh} stamp={stamp} log={()=>jump('log',current.id)} edit={()=>open('edit',current)}/>
               </Tabs.Panel>
               <Tabs.Panel value="overview">
             {current.blocked?<Alert color="orange">Для подключения разблокируйте устройство внизу этой вкладки.</Alert>:
@@ -282,12 +279,10 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
                 </dd>
                 <dt>Публичный TCP</dt>
                 <dd>{current.public ? 'Включён' : 'Только по правилам'}</dd>
-                <dt>Выбор подключений на устройстве</dt>
+                <dt>Изменение очереди в клиенте</dt>
                 <dd>{current.localGroups ? 'Разрешён' : 'Запрещён'}</dd>
-                {!!current.rulesOnly?.length && <>
-                  <dt>Только для правил</dt>
-                  <dd>{current.rulesOnly.map(groupName).join(', ')}</dd>
-                </>}
+                <dt>Очередь</dt>
+                <dd><a className="link" href={'#queues/'+encodeURIComponent(current.id)}>{customOrder(current)?'Своя':'Общая'} · Настроить</a></dd>
                 <dt>Частные адреса</dt>
                 <dd>{current.private ? 'По общим и персональным правилам' : 'Запрещены'}</dd>
               </dl>
@@ -358,7 +353,7 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
           </div>
         )}
       </Drawer>
-      <SetupDrawer opened={!!form&&!configuring} busy={busy} zIndex={250}
+      <SetupDrawer size={680} opened={!!form&&!configuring} busy={busy} zIndex={250}
         step={actions[act]?0:review?2:1}
         onClose={() => review?back():F(null)}
         title={actions[act]?.[0] || (act === 'create' ? 'Добавить устройство' : 'Настройки устройства')}
@@ -372,149 +367,67 @@ export default function Clients({ caption, d, api, refresh, Box, configuring, co
               </>
             ) : review ? (
               <>
-                <b>Проверьте доступ перед {act==='create'?'выдачей кода':'сохранением'}</b>
                 <dl className="setupSummary">
-                  <div><dt>Устройство и роль</dt><dd>{form.label} · {roles[form.role]}</dd></div>
-                  <div><dt>Права в панели</dt><dd>{permissions[form.role]}</dd></div>
-                  <div><dt>Адреса сервера</dt><dd>{[review.local,review.external].filter(Boolean).join(' · ')}</dd></div>
-                  {review.local&&form.source&&<div><dt>Только с локального IP</dt><dd>{form.source}</dd></div>}
-                  <div><dt>Веб-панель через интернет</dt><dd>{form.external&&form.externalPanel?'Разрешена':'Закрыта'}</dd></div>
-                  <div><dt>Подключение</dt><dd>{form.tun?'Прокси и TUN':'Только прокси'} · {form.public?'Публичные TCP-запросы вне правил разрешены':'Только по правилам'}</dd></div>
-                  <div><dt>Внутренние сети</dt><dd>{form.private?'Разрешены по правилам':'Закрыты'}</dd></div>
-                  <div><dt>Выбор подключений на устройстве</dt><dd>{form.localGroups?'Разрешён':'Выключен'}</dd></div>
-                  {form.rulesOnly.length>0&&<div><dt>Только для правил</dt><dd>{form.rulesOnly.map(groupName).join(', ')}</dd></div>}
-                  {form.tun&&form.checks.trim()&&<div><dt>Проверочные адреса</dt><dd>{form.checks}</dd></div>}
+                  <div><dt>Устройство</dt><dd>{form.label} · {roles[form.role]}</dd></div>
+                  {form.role!=='client'&&<div><dt>Права в панели</dt><dd>{permissions[form.role]}</dd></div>}
+                  {review.local&&<div><dt>В сети сервера</dt><dd>{review.local}</dd></div>}
+                  {review.external&&<div><dt>Через интернет</dt><dd>{review.external}</dd></div>}
+                  {review.local&&form.source&&<div><dt>Только с IP</dt><dd>{form.source}</dd></div>}
+                  {form.external&&<div><dt>Веб-панель извне</dt><dd>{form.externalPanel?'Разрешена':'Закрыта'}</dd></div>}
+                  <div><dt>Доступ</dt><dd>{form.public?'По правилам и очереди':'Только по правилам'}{form.private?' · включая внутренние сети':''}</dd></div>
+                  {!adding&&<div><dt>Режим</dt><dd>{form.tun?'Прокси и TUN':'Только прокси'}</dd></div>}
+                  {!adding&&<div><dt>Управление очередью</dt><dd>{form.localGroups?'Разрешено':'Выключено'}</dd></div>}
+                  {form.tun&&form.checks.trim()&&<div><dt>Адреса проверки</dt><dd>{form.checks}</dd></div>}
                 </dl>
                 {addressChanged&&<Alert color="orange">Адрес сервера изменился. Вернитесь к параметрам и проверьте адреса.</Alert>}
-                {!form.public&&!general.length&&!own(form).some(x=>!x.disabled)&&
-                  <Alert color="orange">До привязки добавьте правило для устройства или вернитесь и разрешите публичный TCP вне правил.</Alert>}
-                {act==='create'&&<small>После подтверждения появится одноразовый QR-код. Покажите его только владельцу устройства.</small>}
+                {needsRules&&<Alert color="orange">Для подключения потребуется активное правило. Можно вернуться и разрешить интернет вне правил.</Alert>}
+                {adding&&<small>Покажите одноразовый QR-код только владельцу устройства.</small>}
               </>
             ) : (
               <>
-                <TextInput
-                  required
-                  maxLength={96}
-                  label="Имя устройства"
-                  placeholder="Например, рабочий ноутбук"
-                  value={form.label}
-                  onChange={(e) => F({ ...form, label: e.currentTarget.value })}
-                />
-                <Select
-                  label="Роль устройства" allowDeselect={false}
-                  description={permissions[form.role]}
-                  value={form.role}
-                  data={Object.entries(roles).map(([value,label])=>({value,label}))}
-                  onChange={(role)=>F({...form,role})}
-                />
-                <div className="server-addresses">
+                <div className="deviceIdentity">
+                  <TextInput required maxLength={96} label="Имя устройства" placeholder="Например, рабочий ноутбук"
+                    value={form.label} onChange={e=>F({...form,label:e.currentTarget.value})}/>
+                  <Select label="Роль устройства" allowDeselect={false} value={form.role}
+                    data={Object.entries(roles).map(([value,label])=>({value,label}))} onChange={role=>F({...form,role})}/>
+                </div>
+                {form.role!=='client'&&<small>{permissions[form.role]}</small>}
+                <section className="deviceSection">
                   <b>Откуда можно подключаться</b>
-                  <small>Локальный адрес работает в сети сервера, внешний — через интернет. Для автоматического переключения выберите «Оба».</small>
-                  <SegmentedControl
-                    fullWidth
-                    aria-label="Доступ к серверу"
-                    value={form.externalOnly ? 'outside' : form.external ? 'both' : 'local'}
-                    data={[
-                      {label: 'Локальный', value: 'local'},
-                      {label: 'Внешний', value: 'outside', disabled: !d.serverInfo?.external && !current?.externalAddress},
-                      {label: 'Оба', value: 'both', disabled: !d.serverInfo?.external && !current?.externalAddress},
-                    ]}
-                    onChange={mode => F({
-                      ...form, external: mode !== 'local', externalOnly: mode === 'outside',
-                      externalPanel: mode !== 'local' && form.externalPanel,
-                    })}
-                  />
-                  {!form.externalOnly && <small>Локальный · {current?.id === form.id && current ? current.listen : d.pairAddress}</small>}
-                  {form.external && <small>Внешний · {d.serverInfo?.external || (form.id && current?.externalAddress) || 'Не задан в настройках сервера'}</small>}
-                </div>
-                {!d.serverInfo?.external && !current?.externalAddress && <div>
-                  <small>Для внешнего доступа нужен адрес сервера.</small>
-                  <button type="button" className="link" onClick={configure}>Задать внешний адрес</button>
-                </div>}
-                {!form.externalOnly && <details open={!!form.source}>
-                  <summary>Ограничение по IP в локальной сети{form.source&&' · '+form.source}</summary>
-                  <TextInput
-                  label="Ограничить по локальному IP клиента"
-                  placeholder="Любой адрес в частной сети"
-                  description="Необязательно. Укажите один частный IPv4."
-                  value={form.source}
-                  onChange={(e) => F({ ...form, source: e.currentTarget.value })}
-                /></details>}
-                {form.external && <Switch
-                  label="Веб-панель извне"
-                  description={form.role === 'admin' ? "Разрешает управление сервером из интернета с сертификатом этого администратора." : "Доступ по текущей роли устройства."}
-                  checked={form.externalPanel}
-                  onChange={(e) => F({ ...form, externalPanel: e.currentTarget.checked })}
-                />}
-                {firstAccess&&<Alert color="blue">Общих правил пока нет. Для выхода в интернет через сервер разрешите публичный TCP ниже. Без этого права перед привязкой потребуется добавить правило для устройства.</Alert>}
-                <details open={act==='edit'||firstAccess}>
-                  <summary>Что доступно устройству · права и режим подключения</summary>
-                  <div className="stack">
-                <Switch
-                  label="Публичный TCP вне правил"
-                  description="Разрешает полный режим и общую очередь подключений. UDP и IPv6 включаются отдельно."
-                  checked={form.public}
-                  onChange={(e) => F({ ...form, public: e.currentTarget.checked })}
-                />
-                <Switch
-                  label="Выбор подключений на устройстве"
-                  description="Пользователь может менять порядок подключений. Если он выключит основное подключение правила, устройство само выполнит DNS-запрос и подключится напрямую."
-                  checked={form.localGroups}
-                  onChange={(e) => F({ ...form, localGroups: e.currentTarget.checked })}
-                />
-                <MultiSelect
-                  label="Только для правил"
-                  description="Эти подключения исключены из общей очереди устройства даже после сброса. В явных правилах они остаются доступны."
-                  placeholder={form.rulesOnly.length ? undefined : 'Нет ограничений'}
-                  data={groups}
-                  value={form.rulesOnly}
-                  onChange={rulesOnly => F({ ...form, rulesOnly })}
-                  searchable
-                  clearable
-                  nothingFoundMessage="Подключения не найдены"
-                />
-                <Switch
-                  label="Доступ к внутренним сетям"
-                  description="Разрешает частные IP по общим и персональным правилам, включая адреса из DNS. Вне правил доступ закрыт."
-                  checked={form.private}
-                  onChange={(e) => F({ ...form, private: e.currentTarget.checked })}
-                />
-                <SegmentedControl
-                  fullWidth
-                  value={form.tun ? 'tun' : 'proxy'}
-                  data={[
-                    { label: 'Только прокси', value: 'proxy' },
-                    { label: 'Прокси и TUN', value: 'tun' },
-                  ]}
-                  onChange={(value) => F({ ...form, tun: value === 'tun' })}
-                />
-                {form.tun && <small>Для работы без адресных правил нужны macOS от сборки 36 или Android от сборки 16. Для старых клиентов добавьте правило и укажите сайт проверки.</small>}
-                {form.tun && act==='create' && legacyTarget&&
-                  <Switch label="Совместимость со старыми клиентами" description={'Добавить '+legacyTarget+' в список проверок. Адрес можно изменить ниже.'}
-                    checked={form.checks.split(/\s+/).includes(legacyTarget)}
-                    onChange={e=>F({...form,checks:[...form.checks.split(/\s+/).filter(x=>x&&x!==legacyTarget),...(e.currentTarget.checked?[legacyTarget]:[])].join('\n')})}/>}
-                {form.tun && <details open={form.diagnostics||undefined}>
-                  <summary>Дополнительная диагностика</summary>
-                  <Textarea autosize minRows={2} maxRows={8}
-                    label="Сайты для ручной проверки"
-                    description="Необязательно. До 8 имён вида example.org:443, по одному в строке. Старым клиентам нужен доступный адрес с правилом для запуска TUN."
-                    value={form.checks}
-                    onChange={(e) => F({ ...form, checks: e.currentTarget.value })}/>
-                </details>}
-                {act === 'edit' && (
-                  <small>
-                    Смена IP или отзыв прав может прервать соединения. После отключения TUN переподключите прокси.
-                    Действующий код будет отменён.
-                  </small>
-                )}
-                  </div>
-                </details>
-                <div className="routeReason">
-                  <b>{form.label.trim()||'Новое устройство'} · {roles[form.role]}</b>
-                  <span>{form.externalOnly?'Только через интернет':form.external?'Локально и через интернет':'Только в сети сервера'} · {form.tun?'Прокси и TUN':'Только прокси'}</span>
-                  <small>{form.public?'Для остальных публичных TCP-запросов действует общая очередь.':'Доступ только по правилам. Для остальных сайтов включите «Публичный TCP вне правил» выше.'}</small>
-                  {form.external&&form.externalPanel&&<small>Веб-панель доступна через интернет с правами выбранной роли.</small>}
-                </div>
+                  {(outside||form.external)&&<SegmentedControl fullWidth aria-label="Доступ к серверу"
+                    value={form.externalOnly?'outside':form.external?'both':'local'}
+                    data={[{label:'В сети сервера',value:'local'},{label:'Через интернет',value:'outside'},{label:'Оба',value:'both'}]}
+                    onChange={mode=>F({...form,external:mode!=='local',externalOnly:mode==='outside',externalPanel:mode!=='local'&&form.externalPanel})}/>}
+                  {!outside&&!form.external&&<div className="deviceLocal"><span>Только в сети сервера</span>
+                    <button type="button" className="link" onClick={configure}>Задать внешний адрес</button></div>}
+                  {!adding&&!form.externalOnly&&<TextInput label="Ограничить по локальному IP клиента"
+                    placeholder="Любой адрес в частной сети" value={form.source}
+                    onChange={e=>F({...form,source:e.currentTarget.value})}/>}
+                  {form.external&&<Switch label="Веб-панель извне"
+                    description={form.role==='admin'?'Разрешает управление сервером через интернет.':'С правами выбранной роли.'}
+                    checked={form.externalPanel} onChange={e=>F({...form,externalPanel:e.currentTarget.checked})}/>}
+                </section>
+                <section className="deviceSection">
+                  <b>Что разрешить</b>
+                  <Switch label="Интернет вне правил"
+                    description={needsRules?'Активных правил пока нет. Без этого права устройство не сможет подключиться.':'Для остальных сайтов используется очередь устройства или общая очередь.'}
+                    checked={form.public} onChange={e=>F({...form,public:e.currentTarget.checked})}/>
+                  <Switch label="Доступ к внутренним сетям" description="Только по правилам, включая домены с частными IP."
+                    checked={form.private} onChange={e=>F({...form,private:e.currentTarget.checked})}/>
+                  {!adding&&<Switch label="Изменение очереди в клиенте"
+                    description="Устройство сможет менять порядок и выключать интерфейсы в своей очереди."
+                    checked={form.localGroups} onChange={e=>F({...form,localGroups:e.currentTarget.checked})}/>}
+                </section>
+                {!adding&&<section className="deviceSection">
+                  <b>Режим подключения</b>
+                  <SegmentedControl fullWidth value={form.tun?'tun':'proxy'}
+                    data={[{label:'Только прокси',value:'proxy'},{label:'Прокси и TUN',value:'tun'}]}
+                    onChange={value=>F({...form,tun:value==='tun'})}/>
+                  {form.tun&&<Textarea autosize minRows={2} maxRows={8} label="Сайты для ручной проверки"
+                    description="Необязательно. До 8 адресов вида example.org:443, по одному в строке."
+                    value={form.checks} onChange={e=>F({...form,checks:e.currentTarget.value})}/>}
+                  <small>Сохранение отменит выданный код. Изменение доступа может прервать подключение.</small>
+                </section>}
               </>
             )}
             {error && <Alert color="red">{error}</Alert>}

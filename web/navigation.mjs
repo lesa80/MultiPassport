@@ -57,7 +57,7 @@ export function changeList(before,after,clients=[]) {
   for(const id of new Set([...Object.keys(before.exits),...Object.keys(after.exits)])) {
     const prev=before.exits[id],next=after.exits[id]
     const name=after.routing.names[id]||before.routing.names[id]
-    const binding=e=>[e.device,e.address,e.peer].filter(Boolean).join(' · ')
+    const binding=e=>[e.autoLink?.replace(/^unit:/,''),e.device,e.address,e.peer].filter(Boolean).join(' · ')
     if(!next)details.push('Удалить выход · '+name)
     else if(!prev)details.push(['Добавить выход',name,binding(next),next.probe].filter(Boolean).join(' · '))
     else {
@@ -120,9 +120,10 @@ export function probeMessage({error,status,steps}) {
   return 'Не удалось получить итоговый ответ сайта.'
 }
 
-export function usageText(cfg,id){
+export function usageText(cfg,id,clients=[]){
   const position=(cfg.routing.defaultGroups||['default']).indexOf(id)
   const count=ruleRows((cfg.rules||[]).filter(r=>!r.disabled&&(r.via===id||r.fallbackGroups?.includes(id)))).length
-  const uses=[position>=0&&('Общая очередь · № '+(position+1)),count>0&&('Правил · '+count)]
+  const custom=(clients||[]).filter(c=>(c.deviceQueue??(c.useShared?[]:c.interfaceAccess?.queue)??[]).includes(id)).length
+  const uses=[custom>0&&('Очередей устройств · '+custom),position>=0&&('Общая очередь · № '+(position+1)),count>0&&('Правил · '+count)]
   return uses.filter(Boolean).join(' · ')||'Вне очереди и активных правил'
 }

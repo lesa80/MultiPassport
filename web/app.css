@@ -809,3 +809,22 @@ dd {
  .healthFields {grid-template-columns:repeat(2,minmax(0,1fr))}
  .healthFields>div:first-child {grid-column:1/-1}
 }
+
+header .mpHelp {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 9px;
+  flex: none;
+  border-radius: 7px;
+  color: #086d61;
+  font-size: 14px;
+  font-weight: 550;
+  text-decoration: none;
+}
+header .mpHelp:is(:hover,:focus-visible) { background: #e5f6f2; }
+@media(max-width:700px) {
+  header .mpHelp span { display: none; }
+  header .mpHelp { padding: 7px; }
+  header b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

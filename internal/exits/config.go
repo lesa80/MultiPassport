@@ -18,6 +18,7 @@ func (c Config) Revision() string {
 }
 
 type Config struct {
+	FirstRun       bool                    `json:"firstRun,omitempty"`
 	SystemRoutes   []SystemRoute           `json:"systemRoutes,omitempty"`
 	Health         map[string]HealthPolicy `json:"health,omitempty"`
 	Routing        *Routing                `json:"routing,omitempty"`
@@ -28,6 +29,7 @@ type Config struct {
 }
 
 type Exit struct {
+	AutoLink       string   `json:"autoLink,omitempty"`
 	Type           string   `json:"type"`
 	Service        string   `json:"service,omitempty"`
 	Address        string   `json:"address,omitempty"`
@@ -77,6 +79,9 @@ func Load(r io.Reader) (Config, error) {
 			}
 		default:
 			return c, fmt.Errorf("%s: неизвестный тип выхода", id)
+		}
+		if e.AutoLink != "" && (!validBinding(e.AutoLink) || e.Type != "vpn" || e.Device != "" || e.Address != "" || e.NMConnection != "" || e.HTTPProxy != "" || e.Service != "" && e.AutoLink != "unit:"+e.Service) {
+			return c, fmt.Errorf("%s: неверная автоматическая привязка", id)
 		}
 		if e.NMConnection != "" {
 			if e.Type != "vpn" || e.Service == "" || e.Device != "" || e.HTTPProxy != "" ||

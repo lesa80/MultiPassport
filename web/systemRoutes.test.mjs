@@ -48,3 +48,27 @@ test('disabled routes never shift the helper status of an active route',()=>{
  assert.deepEqual(differences(cfg,{port:22},{port:2222}),[['Порт','22','2222']])
  assert.equal(changeAt({kind:'dns'},{kind:'dns',disabled:true}),'Выключение')
 })
+
+test('automatic gateway follows a service, respects manual and disabled routes',()=>{
+  const c={...cfg,exits:{direct:cfg.exits.direct,link:{type:'vpn',transport:'direct',autoLink:'unit:test.service',service:'test.service'}}}
+  const [rule]=proposals(c,{},[])
+  assert.deepEqual(rule,{kind:'gateway',exit:'link',auto:true})
+  assert.equal(describe(c,rule).detail,'Автоматически')
+  assert.deepEqual(proposals(c,{},[{...rule,disabled:true}]),[])
+  const manual={kind:'gateway',exit:'link',host:'example.org',port:8443,protocol:'tcp'}
+  assert.deepEqual(proposals(c,{},[manual]),[])
+  assert.equal(changeAt(manual,rule),'Изменение')
+  assert.match(routeStatus({kind:'gateway',waiting:'Шлюз VPN не определён'}).hint,/вручную/)
+})
+test('installed reconnect route is distinguished from live and waiting',()=>{
+  assert.equal(routeStatus({kind:'gateway',prepared:true}).label,'Подготовлен')
+  assert.equal(routeStatus({kind:'gateway',prepared:true,waiting:'Ожидание шлюза'}).label,'Ожидание')
+})
+
+test('a local port alone cannot identify an application',()=>{
+ for (const port of [22,2222,8080]) {
+   const row=describe(cfg,{kind:'return',protocol:'tcp',port})
+   assert.equal(row.title,'Доступ к службе')
+   assert.ok(row.detail.includes(String(port)))
+ }
+})

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Read-only check on the enrolled MacBook. Optional boot epoch must precede
+# Read-only check on the enrolled Mac. Optional boot epoch must precede
 # the current boot. Never start the app here: this checks login restoration.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -42,6 +42,8 @@ fi
 echo "TUN $nic"
 scutil --dns | awk '/nameserver\[[0-9]+\] : 198\.18\.0\.2$/ {found=1} END {exit !found}'
 echo "DNS 198.18.0.2"
-ip=$(dscacheutil -q host -a name chatgpt.com | awk '/^ip_address:/{print $2; exit}')
-[[ $ip == 198.18.* ]] || { echo "chatgpt.com вне DNS туннеля"; exit 1; }
-curl -q --noproxy '*' --fail -4 -sS --max-time 18 -o /dev/null -w 'ChatGPT HTTP %{http_code}, TLS %{ssl_verify_result}, IP %{remote_ip}\n' https://chatgpt.com/
+probe=${MP_PROBE_HOST:-example.org}
+[[ "$probe" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]$ ]] || { echo "Укажите домен в MP_PROBE_HOST" >&2; exit 2; }
+ip=$(dscacheutil -q host -a name "$probe" | awk '/^ip_address:/{print $2; exit}')
+[[ $ip == 198.18.* ]] || { echo "$probe вне DNS туннеля"; exit 1; }
+curl -q --noproxy '*' --fail -4 -sS --max-time 18 -o /dev/null -w 'HTTPS · HTTP %{http_code}, TLS %{ssl_verify_result}, IP %{remote_ip}\n' "https://$probe/"

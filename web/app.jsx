@@ -1,4 +1,9 @@
+import {exitStatus} from './exitStatus.mjs'
 import {SetupDrawer,ProfileReview,WizardSteps} from './SetupDrawer.jsx'
+import {ObservedPath} from './ObservedPath.jsx'
+import Queues from './Queues.jsx'
+import {Help,showHelp} from './help/Guide.jsx'
+import FirstRun from './FirstRun.jsx'
 import notices from '../build/bin/NOTICES.txt'
 import serverIcon from '../tray/multipassport-server.svg'
 import SystemRoutes from './SystemRoutes.jsx'
@@ -28,7 +33,7 @@ import {
 } from '@mantine/core'
 import {
 
-  Waypoints,
+  ListOrdered, Waypoints,
   Network,
   Route,
   SlidersHorizontal,
@@ -85,11 +90,12 @@ function Licenses() {
   </>
 }
 
-const navSections = {diagram:'Сервер',rules:'Маршрутизация',log:'Мониторинг'}
+const navSections = {diagram:'Сервер',queues:'Маршрутизация',log:'Мониторинг'}
 const nav = [
   ['diagram', 'Схема подключений', Waypoints],
-  ['connections', 'Подключения', Network],
+  ['connections', 'Интерфейсы', Network],
   ['clients', 'Устройства', Monitor],
+  ['queues', 'Очереди', ListOrdered],
   ['rules', 'Правила', SlidersHorizontal],
   ['system-routes', 'Системные маршруты', Route],
   ['log', 'Соединения', Activity],
@@ -103,8 +109,9 @@ function pageFromHash() {
   return nav.some(([key]) => key === id) ? id : 'diagram'
 }
 const pageIntro={
-  connections:'Выберите путь для каждого подключения. Ниже можно проверить, как работают сети сервера.',
+  connections:'Здесь можно проверить сети сервера, изменить привязку VPN и порядок резервных путей.',
   clients:'Добавьте устройство по QR-коду или выберите его в списке, чтобы настроить доступ и проверить связь.',
+  queues:'Если правило не задаёт путь, сервер пробует интерфейсы по очереди устройства или по общей очереди.',
   rules:'Выберите, через какое подключение открывать сайт или приложение.',
   log:'Выберите соединение, чтобы увидеть его путь, сработавшее правило и причину ошибки.',
   tests:'Проверьте, отвечает ли сайт через выбранное подключение сервера.',
@@ -488,6 +495,7 @@ function Reader({d, error, refresh, loading}) {
       <ShieldCheck size={19}/><b>MultiPassport</b>
       <span>{d.access.label} · {roles[d.access.role]}</span>
       <div className="spacer"/><span className="updated">{d.host} · {time(d.updated)}</span>
+      <Help page={routing?"rules":"log"}/>
       <Licenses/>
       <Mini i={RefreshCw} title="Обновить" onClick={refresh} disabled={loading}/>
     </header>
@@ -548,6 +556,7 @@ function App() {
   const [outlet,editOutlet]=useState(null)
   const [routeDraft,setRouteDraft]=useState(null)
   const [settings,configure]=useState(null)
+  const [setup,setSetup]=useState(false)
   const [focus,setFocus]=useState(null)
   function jump(page,device,app,appMatch) {
     if(page==='log' && !app) updateFilter(f=>({...f,status:'all',outlet:null,search:''}))
@@ -643,11 +652,17 @@ function App() {
     window.addEventListener('hashchange', hash)
     window.addEventListener('popstate', hash)
     refresh(true)
-    const job = setInterval(() => {
-      if (!document.hidden && token()) refresh()
-    }, 5000)
+    let job
+    function schedule() {
+      const fast = ['connections','system-routes'].includes(pageFromHash())
+      job = setTimeout(() => {
+        if (!document.hidden && token()) refresh()
+        schedule()
+      }, fast ? 2000 : 5000)
+    }
+    schedule()
     return () => {
-      clearInterval(job)
+      clearTimeout(job)
       window.removeEventListener('hashchange', hash)
       window.removeEventListener('popstate', hash)
     }
@@ -678,10 +693,19 @@ function App() {
     )
 
   if(d.access && d.access.role!=='admin') return <Reader key={d.access.role} d={d} error={error} refresh={()=>refresh(true)} loading={loading}/>
+  if(setup && d.config.firstRun)
+    return <FirstRun d={d} api={api} leave={(target,create)=>{
+      setSetup(false)
+      go(target,{page:target,create})
+      refresh(true)
+    }}/>
   const cfg = draft || { ...d.config, revision: d.revision, rules: d.config.rules || [] }
   const label = formatter(cfg.routing.names)
   const h = d.history,
-    okay = d.exits.filter(s => !s.error && (s.probe || d.config.exits[s.id]?.probe))
+    okay = d.exits.filter(s => {
+      const {ready,pending,url}=exitStatus(d,s,manual[s.id])
+      return ready && !pending && url
+    })
   const selected = d.exits.find((s) => s.id === picked?.id && cfg.exits[s.id]),
     row = entry?.frozen ? entry : h.events.find((e) => e.id === entry?.id) || entry
   const choices = [
@@ -718,12 +742,12 @@ function App() {
     F(changed||staleDraft ? next : null)
     N(changed||staleDraft ? '' : 'Нет изменений для сохранения')
     done?.()
-    if(requestReview===true&&changed&&!staleDraft&&!busy)save(false,next)
+    if(requestReview===true&&changed&&!staleDraft&&!busy)save(false,next,undefined,next)
   }
-  async function save(apply,cfg=draft,done) {
+  async function save(apply,cfg=draft,done,base=draft) {
     if(!cfg||busy||cfg.revision!==d.revision)return
     const seq=++previewRequest.current
-    const stage={draft:cfg,base:draft,done,kind:'save'}
+    const stage={draft:cfg,base,done,kind:'save'}
     if(!apply&&done)setPreview({...stage,pending:true})
     B(true)
     N('')
@@ -816,15 +840,22 @@ function App() {
   async function checkExit(s) {
     const id=s.id
     const url=s.probe || d.config.exits[id].probe
-    record(prev=>({...prev,[id]:{pending:true}}))
+    const request={requestURL:url,generation:d.recovery?.states?.[id]?.since}
+    record(prev=>({...prev,[id]:{...request,pending:true}}))
     let result
     try { result=await api('probe',{via:id,url}) }
     catch(e) { result={error:e.message} }
-    record(prev=>({...prev,[id]:{...result,checked:Date.now()}}))
+    record(prev=>({...prev,[id]:{...request,...result,checked:result.end||Date.now()}}))
   }
   async function checkAll() {
     H(true)
-    try { await Promise.all(okay.map(checkExit)); await refresh(true) }
+    try {
+      const queue=[...okay]
+      await Promise.all(Array.from({length:Math.min(4,queue.length)},async()=>{
+        while(queue.length) await checkExit(queue.shift())
+      }))
+      await refresh(true)
+    }
     finally { H(false) }
   }
   const diagnosticPath=result?.steps?.at(-1)?.exit||result?.exit
@@ -896,10 +927,12 @@ function App() {
         return <>
           <Routing key={section} d={d} cfg={cfg} patch={patch}/>
           <div className="sectionCaption"><b>Интерфейсы сервера</b>
-            <small>Проверка открывает контрольный сайт. Нажмите на имя сети для подробностей и управления VPN.</small></div>
+            <small>После восстановления маршрута VPN сервер повторит проверку сайта. Нажмите на имя интерфейса, чтобы открыть историю.</small></div>
           <ExitList {...{d,cfg,manual,reserve,checkExit,editOutlet}} pick={S} />
           {outlet!==null && <ExitEditor {...{api,cfg,d,patch}} id={outlet} close={()=>editOutlet(null)}/>}
         </>
+      case 'queues':
+        return <Queues key={section} device={part} dirty={!!draft||!!routeDraft} {...{d,cfg,api,patch,refresh}} />
       case 'rules':
         return <Rules caption={caption} key={section} focus={focus?.page==='rules'?focus:null} d={d} Box={Box} devices={d.devices || {}} cfg={cfg} patch={patch} choices={editChoices} />
       case 'log':
@@ -909,13 +942,13 @@ function App() {
             <Events tools={tools} d={logData} pick={E} focus={focus?.page==='log'?focus:null} />}
         </>
       case 'clients':
-        return <Clients caption={caption} key={section} initialDevice={part} runtime={section.endsWith('/runtime')} d={d} jump={jump} api={api} refresh={refresh} size={size} Box={Box}
+        return <Clients autoCreate={focus?.page==='clients'&&focus.create} caption={caption} key={section} initialDevice={part} runtime={section.endsWith('/runtime')} d={d} jump={jump} api={api} refresh={refresh} size={size} Box={Box}
           configuring={settings==='server'} configure={()=>configure('server')} />
       case 'system-routes':
         return <SystemRoutes d={d} api={api} refresh={refresh} dirty={!!draft} draft={routeDraft}
           setDraft={setRouteDraft} openSSH={()=>configure('ssh')}/>
       case 'settings':
-        return <ServerOptions {...{d,cfg,configure}}/>
+        return <>{d.config.firstRun&&<Button disabled={!!draft||!!routeDraft} onClick={()=>setSetup(true)}>Мастер настройки интерфейсов</Button>}<ServerOptions {...{d,cfg,configure}}/></>
       case 'tests':
         return <>
           {quick}
@@ -1002,6 +1035,7 @@ function App() {
           <Tag good={!error}>{error ? 'Нет связи' : 'На связи'}</Tag>
           <div className="spacer" />
           <span className="updated">{error ? "Последние данные в" : "Обновлено в"} {time(d.updated)}</span>
+          <Help page={page}/>
           <Mini i={RefreshCw} title="Обновить" onClick={() => refresh(true)} disabled={loading} />
         </header>
         {draft && <div className="draftBar">
@@ -1023,6 +1057,7 @@ function App() {
               >
                 Проверить доступные
               </Button>
+              {d.config.firstRun&&<Button variant="default" disabled={!!draft||!!routeDraft} onClick={()=>setSetup(true)}>Настроить по шагам</Button>}
               <Button leftSection={<Plus size={17}/>} onClick={()=>editOutlet('')}>Добавить подключение</Button>
             </div>}
             {page==='log' && <SegmentedControl size="sm" value={apps?'apps':'list'} onChange={v=>go(v==='apps'?'log/apps':'log')}
@@ -1149,7 +1184,8 @@ function App() {
     </ProfileReview.Provider>
   )
 }
-createRoot(document.getElementById('root')).render(
+if (location.hash.startsWith('#help/')) showHelp(document.getElementById('root'))
+else createRoot(document.getElementById('root')).render(
   <MantineProvider theme={theme}>
     <App />
   </MantineProvider>,
@@ -1182,33 +1218,33 @@ function TrafficTools({traffic,filter,d,go}) {
 function ExitList({d,cfg,manual,reserve,checkExit,pick,editOutlet}) {
   const label=useLabel()
   return <section className="box exitList">
-    <div className="exitLine listHead"><span>Выход</span><span>Фактический путь</span><span>Проверка</span><span>Время</span><span/></div>
+    <div className="exitLine listHead"><span>Название</span><span>Интерфейс</span><span>Маршрут</span><span>Контрольный сайт</span><span/></div>
     {Object.entries(cfg.exits).map(([id,e])=>{
       const s=d.exits.find(row=>row.id===id)
       const edit=<Mini i={Pencil} title={'Изменить выход · '+label(id)} onClick={()=>editOutlet(id)}/>
       if(!s)return <div className="exitLine" key={id}>
         <div className="line"><Glyph i={icon(id,e)}/><b>{label(id)}</b></div>
-        <span>{e.device||e.address||'VPN'}</span><span>В черновике</span><span/>
+        <span>{e.autoLink?.replace(/^unit:/,'')||e.device||e.address||'VPN'}</span><span>В черновике</span><span/>
         <div className="line end">{edit}</div>
       </div>
-      const monitor=d.health?.states?.[s.id]
-      const last=manual[s.id]
-      const recent=last && (last.pending || last.checked>=(monitor?.checked||0))
-      const stamp=recent?last.checked:monitor?.checked
-      const result=s.error ? (e.type==='vpn'&&!s.attached?'Нет туннеля':s.error) :
-        recent ? last.pending?'Проверяем…':last.error||'HTTP '+last.status :
-        monitor?.state?healthLabel(monitor.state):s.probe||e.probe?'Нет проверок':'Не задан сайт'
-      const failed=s.error || (recent ? problem(last) : monitor && !['ok','pending'].includes(monitor.state))
+      const {up,device,ready,route,changed,stamp,last,monitor,pending,url}=exitStatus(d,s,manual[id])
+      const result=!url?'Не задан':!ready?'Ожидание маршрута':pending?(last?.dnsTimeout?'Ожидание DNS…':'Проверяем…'):
+        last?last.error||'HTTP '+last.status:monitor?.state?healthLabel(monitor.state):'Нет проверок'
+      const failed=!pending && (last ? problem(last) : monitor && !['ok','pending'].includes(monitor.state))
       return <div className="exitLine" key={s.id}>
         <button className="plain line" onClick={()=>pick(s)}><Glyph i={icon(s.id,e)}/><b>{label(s.id)}</b></button>
-        <div>{s.error?'—':<Path e={s}/>}
+        <div className={up?'checkOK':'quiet'}><small className="exitCaption">Интерфейс</small>
+          {up?device||'Активен':e.type==='vpn'?'Нет туннеля':'Недоступен'}
           {reserve?.id===s.id && <small>{reserve.switching?'Смена транспорта':reserve.reserve?'Резервный путь':'Основной путь'}</small>}</div>
-        <span className={failed?'vpnError':stamp?'checkOK':'quiet'}>{result}{s.error&&<small>{e.type==='vpn'&&!s.attached?'Подключите VPN на сервере.':'Откройте сеть для подробностей.'}</small>}</span>
-        <span className="quiet">{stamp?time(stamp):'—'}</span>
+        <span className={ready&&!changed?'checkOK':'quiet'}><small className="exitCaption">Маршрут</small>{route}</span>
+        <span className={failed?'vpnError':stamp?'checkOK':'quiet'} title={url}>
+          <small className="exitCaption">Контрольный сайт</small><span>{result}</span>
+          {stamp&&<small className="exitStamp">{time(stamp)}</small>}
+        </span>
         <div className="line end">
-          {s.error||!(s.probe||e.probe)?
+          {!ready||!url?
             <Button size="xs" variant="default" onClick={()=>pick(s)}>Подробнее</Button>:
-            <Button size="xs" variant="default" loading={last?.pending} onClick={()=>checkExit(s)}>Проверить</Button>}
+            <Button size="xs" variant="default" loading={pending} onClick={()=>checkExit(s)}>Проверить</Button>}
           {edit}
         </div>
       </div>
@@ -1227,37 +1263,38 @@ function affectedExit(d,id) {
 function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy}) {
   const id=s.id, e=d.config.exits[id], label=useLabel()
   const isVPN=e.type==='vpn' && e.transport && !e.httpProxy
-  const last=manual[id], h=d.health?.states?.[id]
-  const events=(d.health?.events||[]).filter(r=>r.id===id).slice().reverse()
+  const {last,pending,ready}=exitStatus(d,s,manual[id]), h=d.health?.states?.[id]
+  const events=[...(d.health?.events||[]),...(d.recovery?.events||[])]
+    .filter(r=>r.id===id).sort((a,b)=>b.time-a.time)
   const groups=Object.entries(d.config.groups).filter(([,ids])=>ids.some(k=>d.config.routing.chains[k]?.includes(id)))
   const active=(d.clients||[]).filter(c=>d.history.events.some(r=>!r.end && r.source===c.id && r.exit===id))
   const connect=s.error&&!s.attached
   return <div className="stack">
     {s.error && <Alert color="orange">{s.error}</Alert>}
     <Facts items={[
-      ['Маршрут',<Path e={s}/>],['Интерфейс',s.devices?.join(', ')],['DNS',d.dns?.[id]?.join(', ')],
-      ['Служба',e.service],['Шлюз',e.gatewayHost||e.peer],['Контрольный сайт',s.probe||e.probe],
+      ['Фактический маршрут',<ObservedPath d={d} id={id}/>],['Интерфейс',s.devices?.join(', ')],['DNS',d.dns?.[id]?.join(', ')],
+      ['Служба',s.observed?.unit||e.service],['Шлюз',e.gatewayHost||e.peer],['Контрольный сайт',s.probe||e.probe],
       ['Подключения',groups.map(([k])=>label(k)).join(', ')],['Сейчас используют',active.map(c=>c.label).join(', ')],
     ]}/>
     {h?.message&&<small>{h.message}</small>}
     {reserve?.id===id&&<div className="stack"><b>{reserve.reserve?'Резервный путь':'Основной путь'} · {reserve.path}</b>
       {reserve.reserve&&<Button disabled={dirty||busy||reserve.switching} onClick={()=>vpn('return')}>Вернуть основной путь</Button>}</div>}
     <div className="line wrap">
-      <Button variant="light" disabled={!!s.error||!(s.probe||e.probe)} loading={last?.pending} onClick={check}>Проверить</Button>
+      <Button variant="light" disabled={!ready||!(s.probe||e.probe)} loading={pending} onClick={check}>Проверить</Button>
       <Button variant="default" onClick={test}>Диагностика</Button>
       <Button variant="default" onClick={log}>Соединения</Button>
       {(e.trayExecutable||e.gatewayClient)&&<Button leftSection={<Power size={14}/>} disabled={busy} color={connect?'blue':'red'} variant="light"
         onClick={()=>vpn(connect?'connect':'disconnect')}>{connect?'Подключить':'Отключить'}</Button>}
     </div>
-    {last&&!last.pending&&<div className="stack"><b>{probeMessage(last)}</b><span>{last.error||'Итог · HTTP '+last.status}</span><ProbeSteps event={last} details/></div>}
+    {last&&!pending&&<div className="stack"><b>{probeMessage(last)}</b><span>{last.error||'Итог · HTTP '+last.status}</span><ProbeSteps event={last} details/></div>}
     <details><summary>Контрольный сайт{isVPN?' и восстановление':''}</summary>
       <TextInput mt="sm" label="Адрес для проверки" value={cfg.exits[id].probe||''}
         onChange={ev=>patch({exits:{...cfg.exits,[id]:{...cfg.exits[id],probe:ev.target.value}}})}/>
       {isVPN&&<HealthSettings id={id} cfg={cfg} patch={patch} Box={Box}/>}
       {dirty&&<small>Изменения в черновике. Для проверки и применения закройте эту панель.</small>}
     </details>
-    {isVPN&&<details><summary>История восстановления · {events.length}</summary>
-      {events.map((r,i)=><p className="healthEvent" key={i}>{new Date(r.time).toLocaleString('ru-RU')} · {healthLabel(r.state)}<small>{r.message}</small></p>)}
+    {(isVPN||events.length>0)&&<details><summary>История восстановления · {events.length}</summary>
+      {events.map((r,i)=><p className="healthEvent" key={i}>{new Date(r.time).toLocaleString('ru-RU')} · {({ready:'Маршрут',waiting:'Ожидание',probe:'Проверка сайта'})[r.state]||healthLabel(r.state)}<small>{r.message}</small></p>)}
       {!events.length&&<small>Изменений состояния пока нет</small>}
     </details>}
   </div>

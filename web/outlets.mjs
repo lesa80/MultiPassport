@@ -1,13 +1,16 @@
-// The browser sends a binding, never an executable, systemd unit or command.
+// A discovered identity is checked against the server inventory on review and save.
 export function kindOf(e) {
   if (!e || e.type !== 'vpn' || e.httpProxy) return ''
-  if (e.service === 'ngatetun.service') return 'ngate'
-  if (e.service === 'AmneziaVPN.service' && e.verifyPeerLog && e.device) return 'amnezia'
-  if (e.service === 'sota-connect.service' && e.address) return 'sota'
+  if (e.autoLink) return 'auto'
+  // Compatibility with the original wire format for managed profiles.
+  if (e.gatewayClient && e.nmConnection) return 'ngate'
+  if (e.service && e.verifyPeerLog && e.device) return 'amnezia'
+  if (e.service && e.address) return 'sota'
   return !e.service && !e.transport ? 'manual' : ''
 }
 
 export function binding(kind, input) {
+  if (kind === 'auto') return {kind,autoLink:input.autoLink,physical:!!(input.physical??input.transport)}
   if (kind === 'amnezia') return { kind, device: input.device, peer: input.peer }
   if (kind === 'sota') return { kind, address: input.address }
   if (kind === 'manual') return input.address ? {kind,address:input.address} : {kind,device:input.device}
@@ -42,7 +45,7 @@ export function outletDraft(cfg, original, id, input) {
   const {name,probe,kind} = input
   const old = exits[id]
   if (!old) {
-    id = kind==='manual' || Object.hasOwn(names,kind) || Object.hasOwn(original.exits,kind)
+    id = kind==='manual' || kind==='auto' || Object.hasOwn(names,kind) || Object.hasOwn(original.exits,kind)
       ? 'vpn-'+crypto.randomUUID() : kind
   }
   if (Object.keys(exits).some(k=>k!==id && names[k].toLowerCase()===name.toLowerCase()))
@@ -54,11 +57,11 @@ export function outletDraft(cfg, original, id, input) {
     exitEdits[id] = {action:'update',...fields}
   else delete exitEdits[id]
   const e = {...old,type:old?.type||'vpn',probe}
-  if (kind==='manual') {delete e.device; delete e.address}
-  for (const field of ['device','address','peer']) if(fields[field]) e[field]=fields[field]
+  if (kind==='manual'||kind==='auto') {delete e.device; delete e.address; delete e.autoLink}
+  for (const field of ['device','address','peer','autoLink']) if(fields[field]) e[field]=fields[field]
   if (!old) {
     const parent=Object.keys(exits).sort().find(k=>exits[k].type==='physical')
-    if (kind!=='manual') {
+    if (kind!=='manual' && (kind!=='auto'||fields.physical)) {
       if (!parent) throw Error('Нет физического выхода')
       e.transport=parent
     }

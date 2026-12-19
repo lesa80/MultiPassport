@@ -729,9 +729,9 @@ private struct ConnectionView: View {
                             Button("Выше") { tun.moveGroup(id,to:index-1) }.disabled(index == 0)
                             Button("Ниже") { tun.moveGroup(id,to:index+1) }.disabled(index+1 == tun.order.ids.count)
                             Divider()
-                            Button("Только для правил") { tun.moveGroup(id,to:nil) }
+                            Button(tun.queueOnly ? "Убрать из очереди" : "Только для правил") { tun.moveGroup(id,to:nil) }
                         } else {
-                            Button("В общую очередь") { tun.moveGroup(id,to:tun.order.ids.count) }
+                            Button("В очередь") { tun.moveGroup(id,to:tun.order.ids.count) }
                         }
                     }
             } else {
@@ -740,7 +740,7 @@ private struct ConnectionView: View {
             Toggle(group.name,isOn:Binding(get:{ !tun.excluded.contains(id) },
                                           set:{ tun.setGroup(id,enabled:$0) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                .help("Переключение закроет связанные соединения. Выключение основного подключения правила направит запросы и DNS напрямую с Mac.")
+                .help(tun.queueOnly ? "Меняет только очередь. Явные правила продолжат работать." : "Переключение закроет связанные соединения. Выключение основного подключения правила направит запросы и DNS напрямую с Mac.")
         }
         .background(layout.dropTarget == id ? Color.accentColor.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:6))
         .dropDestination(for:String.self) { items, point in
@@ -755,7 +755,7 @@ private struct ConnectionView: View {
         return VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:4) {
                 HStack {
-                    Text(inQueue ? "Общая очередь" : "Только для правил").font(.headline)
+                    Text(inQueue ? "Очередь" : (tun.queueOnly ? "Вне очереди" : "Только для правил")).font(.headline)
                     Spacer()
                     if inQueue && tun.order.custom != nil {
                         Button("Сбросить") { tun.resetOrder() }
@@ -776,7 +776,7 @@ private struct ConnectionView: View {
             }
             ForEach(rows) { group in groupRow(group,inQueue:inQueue) }
             if inQueue && rows.allSatisfy({ tun.excluded.contains($0.id) }) {
-                Text("Нет активных подключений. Запросы по общей очереди будут отклонены.")
+                Text("Нет активных подключений. Запросы по очереди будут отклонены.")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
             }
         }
@@ -795,7 +795,7 @@ private struct ConnectionView: View {
             if !tun.switchProblem.isEmpty {
                 Text(tun.switchProblem).font(.caption).foregroundStyle(.red)
             } else if !tun.excluded.isEmpty {
-                Text("Если основное подключение выключено, соединение и DNS идут напрямую с Mac.")
+                Text(tun.queueOnly ? "Выключенные интерфейсы пропускаются в очереди. Явные правила сохраняются." : "Если основное подключение выключено, соединение и DNS идут напрямую с Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if !tun.order.allowed.isEmpty {
                 Text("Перетащите подключения для смены приоритета.")

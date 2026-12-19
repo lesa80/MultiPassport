@@ -41,7 +41,8 @@ type Session struct {
 	DNSFamily     bool            `json:"dnsFamily,omitempty"`
 	AndroidV3     bool            `json:"androidV3,omitempty"`
 	AppIdentities bool            `json:"appIdentities,omitempty"`
-	QueueGroups   []string        `json:"queueGroups"` // nil: legacy policy, []: no groups allowed
+	QueueOnly     bool            `json:"queueOnly,omitempty"` // Switches affect the queue, never explicit routes.
+	QueueGroups   []string        `json:"queueGroups"`         // nil: legacy policy, []: no groups allowed
 	DefaultQueue  []string        `json:"defaultQueue,omitempty"`
 	Groups        []Group         `json:"groups,omitempty"`
 	AllowPrivate  bool            `json:"allowPrivate,omitempty"`

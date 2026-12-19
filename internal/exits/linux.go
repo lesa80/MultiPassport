@@ -18,6 +18,7 @@ import (
 )
 
 type Link struct {
+	Index     int      `json:"-"`
 	Device    string   `json:"device"`
 	Addresses []string `json:"addresses"`
 	Physical  bool     `json:"physical"`
@@ -27,15 +28,19 @@ type Link struct {
 }
 
 type State struct {
-	Attached bool     `json:"attached,omitempty"`
-	ID       string   `json:"id"`
-	Probe    string   `json:"probe"`
-	Devices  []string `json:"devices,omitempty"`
-	Error    string   `json:"error,omitempty"`
-	Path     []string `json:"path,omitempty"`
+	ParentDevice string       `json:"-"`
+	LinkIndex    int          `json:"-"`
+	Observed     *Observation `json:"observed,omitempty"`
+	Attached     bool         `json:"attached,omitempty"`
+	ID           string       `json:"id"`
+	Probe        string       `json:"probe"`
+	Devices      []string     `json:"devices,omitempty"`
+	Error        string       `json:"error,omitempty"`
+	Path         []string     `json:"path,omitempty"`
 }
 
 type route struct {
+	Table   string   `json:"table"`
 	Device  string   `json:"dev"`
 	Metric  int      `json:"metric"`
 	Gateway string   `json:"gateway"`
@@ -70,7 +75,7 @@ func links(ctx context.Context) ([]Link, error) {
 			continue
 		}
 		_, err := os.Stat(filepath.Join("/sys/class/net", iface.Name, "device"))
-		link := Link{Device: iface.Name, Physical: err == nil}
+		link := Link{Index: iface.Index, Device: iface.Name, Physical: err == nil}
 		if link.Physical {
 			_, wifiErr := os.Stat(filepath.Join("/sys/class/net", iface.Name, "wireless"))
 			link.WiFi = wifiErr == nil
@@ -145,6 +150,13 @@ func selectLinks(e Exit, all []Link) ([]string, error) {
 }
 
 func (e Exit) interfaces(ctx context.Context, all []Link) ([]string, error) {
+	if e.AutoLink != "" {
+		name, err := autoDevice(ctx, e.AutoLink, all)
+		if err != nil {
+			return nil, err
+		}
+		e.Device = name
+	}
 	if e.NMConnection != "" {
 		cmd := exec.CommandContext(ctx, "nmcli", "-t", "--escape", "no", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status")
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
@@ -208,7 +220,7 @@ func (c Config) Inventory(ctx context.Context) ([]State, error) {
 	result := make([]State, 0, len(c.Exits))
 	for id, e := range c.Exits {
 		state := State{ID: id, Probe: e.Probe}
-		devices, path, err := c.resolve(ctx, id, all)
+		devices, path, err := c.resolveWithParent(ctx, id, all, &state.ParentDevice)
 		state.Path = path
 		if err != nil {
 			state.Error = err.Error()
@@ -219,6 +231,12 @@ func (c Config) Inventory(ctx context.Context) ([]State, error) {
 			}
 		} else {
 			state.Devices = devices
+			for _, link := range all {
+				if len(devices) > 0 && link.Device == devices[0] {
+					state.LinkIndex = link.Index
+					break
+				}
+			}
 		}
 		result = append(result, state)
 	}
@@ -393,7 +411,19 @@ func (e Exit) resolveIP(ctx context.Context, device, host, family string) ([]net
 		if observe, ok := ctx.Value(dnsObserverKey{}).(func(string)); ok {
 			observe(server)
 		}
-		addresses, err := lookupDNS(ctx, &dialer, net.JoinHostPort(server, "53"), strings.TrimSuffix(host, ".")+".", family)
+		addresses, err := retryLookup(ctx, func(index int) bool {
+			if len(servers) != 1 {
+				return false
+			}
+			link, err := net.InterfaceByName(device)
+			if err != nil || link.Index != index {
+				return false
+			}
+			current, err := e.Servers(ctx, device)
+			return err == nil && slices.Equal(current, servers)
+		}, func() ([]net.IP, error) {
+			return lookupDNS(ctx, &dialer, net.JoinHostPort(server, "53"), strings.TrimSuffix(host, ".")+".", family)
+		})
 		if probe, ok := ctx.Value(familyProbeKey{}).(*FamilyProbe); ok && family == "ip4" {
 			probe.observe(device, server, err)
 		}

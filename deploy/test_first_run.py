@@ -44,6 +44,7 @@ class FirstRunTests(unittest.TestCase):
         self.assertEqual(profile["groups"], {"default": ["path-1"]})
         self.assertEqual(profile["routing"]["names"]["default"], "Физическая сеть")
         self.assertEqual(profile["routing"]["chains"]["path-1"], ["direct"])
+        self.assertTrue(profile["firstRun"])
         self.assertEqual(profile["rules"], [])
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o700)
 

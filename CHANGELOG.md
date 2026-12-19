@@ -1,5 +1,12 @@
 # Changes
 
+## 2.3.0-rc.4 · Server release candidate, macOS Preview 37 and Android 17
+
+- Open contextual Russian help from every panel section and the first-run wizard. Search the embedded guide and try a sample queue without modifying the server.
+- Discover live Linux tunnels and gateway paths, keep existing profile bindings and separate device invitations from queue settings.
+- Preserve explicit rules when an interface is disabled in the queue. Both clients explain the behavior reported by the server.
+- Allow authenticated setup, queue preview and system route operations through the client web bridge.
+
 ## 2.3.0-rc.3 · Server release candidate, macOS Preview 36 and Android 16
 
 - Use a common side panel for editing and reviewing server settings, routes, rules, groups and device permissions. Preserve inputs on Back and show permissions before generating a QR code.

@@ -26,6 +26,18 @@ class NetworkTests(unittest.TestCase):
         return net.compile_targets(targets, 1000, self.routes, rules or [], self.links,
                                    owned or [], lambda d: d == "lan")
 
+    def test_prepared_only_marks_a_single_physical_gateway(self):
+        original, _ = self.plan([self.gateway])
+        prepared = dict(self.gateway, prepared=True)
+        steps, rows = self.plan([prepared])
+        self.assertEqual(steps, original)
+        self.assertTrue(rows[0]["prepared"])
+        for invalid in [dict(prepared, physical=False), dict(prepared, prepared=1),
+                        dict(prepared, addresses=["8.8.8.8", "1.1.1.1"]),
+                        dict(self.reply, prepared=True), dict(self.peer, prepared=True)]:
+            with self.assertRaises(ValueError):
+                net.validate([invalid])
+
     def test_paths(self):
         steps, rows = self.plan([self.reply, self.peer, self.gateway])
         self.assertEqual([r["device"] for r in rows], ["lan", "vpn8", "lan"])
@@ -55,6 +67,24 @@ class NetworkTests(unittest.TestCase):
         self.routes.append(dict(table="51874", dst="8.8.8.8"))
         with self.assertRaises(ValueError):
             self.plan([self.gateway])
+
+    def test_dns_status_read_only(self):
+        with TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "owned"
+            m = net.Manager(1000, journal, change=Mock())
+            with patch.object(Path, "exists", return_value=True), patch.object(net.subprocess, "run") as run:
+                for rules, expected in [("-A OTHER -j DROP", "absent"),
+                                        ("-A X.blockDNS -j REJECT", "detected"),
+                                        ("-A A.blockDNS -j DROP\n-A B.dns-block -j REJECT", "ambiguous")]:
+                    run.return_value = Mock(stdout=rules)
+                    self.assertEqual(m.handle({"action":"dnsStatus"}), {"dnsBlock":expected})
+                    self.assertEqual(run.call_args[0][0], [net.IPT, "-S"])
+                run.side_effect = OSError()
+                self.assertEqual(m.handle({"action":"dnsStatus"}), {"dnsBlock":"unknown"})
+                with self.assertRaises(ValueError):
+                    m.handle({"action":"dnsStatus","targets":[]})
+            m.change.assert_not_called()
+            self.assertFalse(journal.exists())
 
     def test_dns_exact_scope(self):
         chain = "firewall.blockDNS"
@@ -240,3 +270,124 @@ class NetworkTests(unittest.TestCase):
             mac.return_value = pin["mac"]
             m.handle(lease)
             self.assertTrue(all(e in active for e in entries))
+
+    def test_auto_waiting_and_switch(self):
+        waiting = {"kind": "waiting"}
+        steps, rows = self.plan([waiting, self.reply])
+        self.assertTrue(rows[0]["waiting"])
+        self.assertEqual(rows[0]["kind"], "gateway")
+        self.assertIn("51901", steps[0])
+        with self.assertRaises(ValueError):
+            self.plan([dict(waiting, port=1)])
+        old, rows = self.plan([self.gateway, self.reply])
+        self.assertEqual((rows[0]["protocol"], rows[0]["port"]), ("tcp", 443))
+        new, rows = self.plan([dict(self.gateway, addresses=["1.1.1.1"]), self.reply])
+        self.assertNotIn("8.8.8.8/32", str(new))
+        self.assertEqual(old[-len(steps):], steps)
+        self.assertEqual(new[-len(steps):], steps)
+
+    def test_kernel_udp_tuple(self):
+        import struct
+
+        def attr(kind, value):
+            return struct.pack("=HH", len(value)+4, kind) + value + bytes((-len(value))%4)
+
+        ip = attr(1, bytes([192,168,42,3])) + attr(2, bytes([1,1,1,1]))
+        udp = attr(1, b"\x11") + attr(2, struct.pack("!H", 53001)) + attr(3, struct.pack("!H", 40123))
+        original = attr(1, attr(1, ip) + attr(2, udp))
+        self.assertEqual(net.original_udp(original, 53001), ("192.168.42.3", "1.1.1.1", 40123))
+        self.assertIsNone(net.original_udp(original, 40123))
+        with self.assertRaises(ValueError):
+            net.original_udp(original[:-1], 53001)
+        with patch.object(net, "sole_socket", side_effect=[True,False]), patch.object(net, "tracked_udp", return_value=(frozenset(["192.168.42.3"]),"1.1.1.1",40123)):
+            self.assertEqual(net.udp_destination(53001, "246"), {})
+
+    def test_udp_dump_requires_complete_unique_flow(self):
+        import struct
+
+        def attr(key, value):
+            return struct.pack("=HH", len(value)+4, key) + value + bytes((-len(value))%4)
+
+        def record(port, source=3, host=1):
+            ip = attr(1, bytes([192, 168, 42, source])) + attr(2, bytes([1, 1, 1, host]))
+            udp = attr(1, b"\x11") + attr(2, struct.pack("!H", 53001)) + attr(3, struct.pack("!H", port))
+            data = attr(1, attr(1, ip) + attr(2, udp))
+            return struct.pack("=IHHIIBBH", len(data)+20, 0x100, 2, 1, 0, 2, 0, 0) + data
+
+        done = struct.pack("=IHHIIi", 20, 3, 2, 1, 0, 0)
+        with patch.object(net.socket, "AF_NETLINK", 16, create=True), patch.object(net.socket, "socket") as create:
+            sock = create.return_value.__enter__.return_value
+            for data, expected in [(record(443)+done, ({"192.168.42.3"}, "1.1.1.1", 443)),
+                                   (record(443)+record(443, 4)+done, ({"192.168.42.3", "192.168.42.4"}, "1.1.1.1", 443)),
+                                   (record(443)+record(443, 4, 2)+done, None),
+                                   (record(443)+record(8443)+done, None),
+                                   (done, ())]:
+                sock.recvmsg.return_value = (data, [], 0, (0, 0))
+                self.assertEqual(net.tracked_udp(53001), expected)
+            sock.recvmsg.return_value = (record(443)+done[:4], [], 0, (0, 0))
+            with self.assertRaises(struct.error):
+                net.tracked_udp(53001)
+            sock.recvmsg.return_value = (record(443)+done, [], net.socket.MSG_TRUNC, (0, 0))
+            self.assertIsNone(net.tracked_udp(53001))
+
+    def test_udp_source_changes_only_between_local_addresses(self):
+        with patch.object(net, "sole_socket", return_value=True) as own, \
+                patch.object(net, "tracked_udp") as read, \
+                patch.object(net.net, "ip", return_value=json.dumps(self.links)):
+            read.return_value = ({"192.168.8.55", "10.1.0.1"}, "1.1.1.1", 443)
+            self.assertEqual(net.udp_destination(53001, "246"), {"host": "1.1.1.1", "port": 443})
+            read.return_value = ({"192.168.8.55", "10.1.0.8"}, "1.1.1.1", 443)
+            self.assertEqual(net.udp_destination(53001, "246"), {})
+            read.return_value = ({"192.168.8.55"}, "1.1.1.1", 443)
+            own.side_effect = [True, True, False]
+            self.assertEqual(net.udp_destination(53001, "246"), {})
+
+    def test_idle_udp_requires_complete_snapshot_same_socket_and_bounded_age(self):
+        cache = {}
+        flow = ({"192.168.8.55"}, "1.1.1.1", 443)
+        with patch.object(net, "sole_socket", return_value=True), \
+                patch.object(net, "tracked_udp") as read, \
+                patch.object(net.time, "monotonic") as clock, \
+                patch.object(net.net, "ip", return_value=json.dumps(self.links)):
+            clock.return_value = 1
+            read.return_value = flow
+            self.assertEqual(net.udp_destination(53001, "246", cache)["port"], 443)
+            read.return_value = ()
+            clock.return_value = 70
+            self.assertEqual(net.udp_destination(53001, "247", cache), {})
+            self.assertTrue(net.udp_destination(53001, "246", cache)["idle"])
+            clock.return_value = 122
+            self.assertEqual(net.udp_destination(53001, "246", cache), {})
+            read.return_value = flow
+            self.assertTrue(net.udp_destination(53001, "246", cache))
+            read.return_value = None
+            self.assertEqual(net.udp_destination(53001, "246", cache), {})
+            read.return_value = ()
+            self.assertEqual(net.udp_destination(53001, "246", cache), {})
+
+    def test_automatic_lease_lifecycle(self):
+        def kernel(*args):
+            return json.dumps(self.routes if "route" in args else self.links if "addr" in args else [])
+
+        active = []
+
+        def modify(entry, add):
+            (active.append if add else active.remove)(entry)
+
+        with TemporaryDirectory() as tmp, patch.object(net.net, "ip", kernel), \
+                patch.object(net.net, "physical", lambda name: name == "lan"), \
+                patch.object(net, "present", return_value=True):
+            manager = net.Manager(1000, Path(tmp)/"state", modify)
+
+            def apply(target):
+                manager.handle({"action": "apply", "targets": [self.reply, target]})
+
+            apply(self.gateway)
+            self.assertIn("8.8.8.8/32", str(active))
+            apply(dict(self.gateway, addresses=["1.1.1.1"], port=10443))
+            self.assertNotIn("8.8.8.8/32", str(active))
+            self.assertIn("1.1.1.1/32", str(active))
+            apply(dict(kind="waiting"))
+            self.assertEqual(active, self.plan([self.reply])[0])
+            apply(self.gateway)
+            self.assertEqual(active, self.plan([self.reply, self.gateway])[0])

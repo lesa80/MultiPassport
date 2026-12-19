@@ -7,6 +7,39 @@ import (
 	"time"
 )
 
+type dnsRetryKey struct{}
+type dnsRetry struct {
+	index    int
+	samePath func(context.Context) bool
+}
+type resolverTimeout struct{ cause error }
+
+func (e *resolverTimeout) Error() string { return e.cause.Error() }
+func (e *resolverTimeout) Unwrap() error { return e.cause }
+
+func timedOut(err error) bool {
+	var ne net.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout()
+}
+
+// A late DNS reply must never be obtained from a replacement tunnel
+// that happens to have the same name. Keep the original dial deadline.
+func retryLookup(ctx context.Context, sameResolver func(int) bool, lookup func() ([]net.IP, error)) ([]net.IP, error) {
+	ips, err := lookup()
+	if !timedOut(err) {
+		return ips, err
+	}
+	retry, ok := ctx.Value(dnsRetryKey{}).(dnsRetry)
+	deadline, limited := ctx.Deadline()
+	if ok && limited && time.Until(deadline) > time.Second && ctx.Err() == nil && retry.samePath(ctx) && sameResolver(retry.index) && ctx.Err() == nil {
+		ips, err = lookup()
+	}
+	if timedOut(err) {
+		err = &resolverTimeout{err}
+	}
+	return ips, err
+}
+
 // Retry only DNS, never application datagrams. Keep listening for the first
 // answer while a second transport tries the same resolver on the same link.
 func lookupDNS(ctx context.Context, dialer *net.Dialer, endpoint, host, family string) ([]net.IP, error) {

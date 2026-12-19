@@ -1,0 +1,9 @@
+[Unit]
+Description=MultiPassport read-only tunnel inventory for UID %i
+PartOf=multipassport-network@%i.socket
+
+[Socket]
+ListenStream=/run/multipassport-links-%i.sock
+SocketUser=%i
+SocketMode=0600
+RemoveOnStop=true

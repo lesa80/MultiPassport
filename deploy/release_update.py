@@ -53,7 +53,9 @@ def command(*args, **kwargs):
 def installed():
     value = command("dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", PACKAGE)
     require(value.startswith("installed "), "Пакет сервера не установлен")
-    tag = "v" + value.split()[1].replace("~rc", "-rc.")
+    # A local test DEB is ordered after its base, before the next official release.
+    base = re.sub(r"\+local[0-9]+$", "", value.split()[1])
+    tag = "v" + base.replace("~rc", "-rc.")
     order(tag)
     return tag
 

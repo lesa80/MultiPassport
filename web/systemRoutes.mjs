@@ -2,7 +2,7 @@ export function changeAt(before, after) {
   if (!before) return after ? 'Добавление' : ''
   if (!after) return 'Удаление'
   if (!!before.disabled!==!!after.disabled) return after.disabled?'Выключение':'Включение'
-  return ['kind','exit','host','via','protocol','port'].some(k=>before[k]!==after[k]) ? 'Изменение' : ''
+  return ['kind','exit','auto','host','via','protocol','port'].some(k=>before[k]!==after[k]) ? 'Изменение' : ''
 }
 
 export function routeName(cfg,id) {
@@ -14,7 +14,7 @@ export function routeName(cfg,id) {
 export function describe(cfg,r) {
   const socket=r.protocol && r.protocol.toUpperCase()+' '+r.port
   if (r.kind==='return') return {
-    title:r.protocol==='tcp' && r.port===22 ? 'Доступ по SSH' : 'Ответы службы',
+    title:'Доступ к службе',
     detail:socket+' · порт на сервере', path:'Физическая сеть',
     effect:'Сервер отвечает на входящие подключения через обычную сеть, даже когда включён VPN. Порт и настройки роутера остаются прежними.',
   }
@@ -28,13 +28,21 @@ export function describe(cfg,r) {
     effect:'Если VPN блокирует DNS, MultiPassport сможет запрашивать адреса сайтов у DNS выбранной сети. Исключение действует только для службы MultiPassport.',
   }
   return {
-    title:'Подключение '+name, detail:e?.peer ? e.peer+' · UDP' : r.host+' · '+socket, path,medium,
+    title:'Подключение '+name, detail:r.auto?'Автоматически':e?.peer ? e.peer+' · UDP' : r.host+' · '+socket, path,medium,
     effect:'Для связи с сервером VPN используется путь «'+path+'». Сайты и приложения по-прежнему используют свои правила.'+
       (e?.peer?' Маршрут действует только для системного трафика UDP (UID 0).':''),
   }
 }
 
+export function supportsAuto(cfg,id) {
+  const e=cfg.exits[id]
+  return !!(e?.type==='vpn' && e.service && e.autoLink==='unit:'+e.service &&
+    cfg.exits[e.transport]?.type==='physical' && !e.gatewayClient && !e.peer &&
+    !e.httpProxy && !e.trayExecutable && !e.verifyPeerLog)
+}
+
 const tips={
+  'Шлюз VPN не определён':'Подключите VPN и дождитесь обмена данными. Если есть несколько адресов или они недоступны, выберите «Изменить маршрут» и укажите шлюз вручную.',
   'Ожидание интерфейса':'Включите нужную сеть или VPN и проверьте его в разделе «Подключения».',
   'Ожидание физического шлюза':'Проверьте подключение сервера к роутеру по кабелю или Wi-Fi.',
   'Ожидание шлюза':'Проверьте связь выбранной сети с роутером.',
@@ -49,7 +57,9 @@ export function routeStatus(row, preview=false) {
   if (row?.disabled) return {label:'Выключен',tone:'neutral'}
   if (row?.error) return {label:'Ошибка',tone:'remove',hint:row.error}
   if (!row) return {label:'Нет данных',tone:'neutral',hint:'Обновите страницу через несколько секунд.'}
+  if (!preview && row.directDevice && !row.prepared) return {label:'Напрямую',tone:'good',hint:'VPN использует '+row.directDevice+'. Когда останется один шлюз, сервер закрепит маршрут к нему.'}
   const why=row.waiting
+  if (!why && row.prepared) return {label:'Подготовлен',tone:'draft',hint:'Путь к последнему шлюзу сохранён на время переподключения. Ожидаем подтверждения от VPN.'}
   if (!why) return {label:preview?'Готов к применению':'Активен',tone:'good'}
   if (row.kind==='dns' && why==='Нет блокировки DNS')
     return {label:'В резерве',tone:'draft',hint:'Блокировки DNS нет. При блокировке сервер проверит сеть автоматически.'}
@@ -59,6 +69,7 @@ export function routeStatus(row, preview=false) {
 
 export function ruleKey(r,cfg) {
   if (r.kind==='dns') return 'dns:'+r.exit
+  if (r.auto) return 'auto:'+r.exit
   const peer=cfg.exits[r.exit]?.peer
   if (peer) return 'peer:'+peer
   return [r.kind,r.host?.toLowerCase(),r.protocol,r.port].join(':')
@@ -68,9 +79,9 @@ export function proposals(cfg,owned,rows) {
   const seen=new Set(rows.map(r=>ruleKey(r,cfg)))
   const result=[]
   for (const [exit,e] of Object.entries(cfg.exits)) {
-    if (e.type!=='vpn' || e.httpProxy || owned[exit] || !e.transport || !(e.peer || e.gatewayHost)) continue
+    if (e.type!=='vpn' || e.httpProxy || owned[exit] || !e.transport || !(e.peer || e.gatewayHost || supportsAuto(cfg,exit))) continue
     if (rows.some(r=>r.kind==='gateway' && r.exit===exit)) continue
-    const rule=e.peer ? {kind:'gateway',exit} : {kind:'gateway',exit,host:e.gatewayHost,protocol:'tcp',port:443}
+    const rule=supportsAuto(cfg,exit)?{kind:'gateway',exit,auto:true}:e.peer ? {kind:'gateway',exit} : {kind:'gateway',exit,host:e.gatewayHost,protocol:'tcp',port:443}
     const key=ruleKey(rule,cfg)
     if (!seen.has(key)) result.push(rule)
     seen.add(key)
@@ -104,8 +115,8 @@ export function routeRows(cfg,rules,network) {
 }
 
 export function differences(cfg,old,rule){
-  const fields={exit:'Подключение',via:'Путь',host:'Шлюз',protocol:'Протокол',port:'Порт',disabled:'Состояние'}
-  const label=(r,k)=>k==='disabled'?(r.disabled?'Выключен':'Включён'):
+  const fields={auto:'Определение шлюза',exit:'Подключение',via:'Путь',host:'Шлюз',protocol:'Протокол',port:'Порт',disabled:'Состояние'}
+  const label=(r,k)=>k==='auto'?(r.auto?'Автоматически':'Вручную'):k==='disabled'?(r.disabled?'Выключен':'Включён'):
     !r[k]?'—':k==='exit'||k==='via'?routeName(cfg,r[k]):k==='protocol'?r[k].toUpperCase():String(r[k])
   return Object.keys(fields).filter(k=>old[k]!==rule[k]).map(k=>[fields[k],label(old,k),label(rule,k)])
 }
