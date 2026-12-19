@@ -1,5 +1,12 @@
 # Changes
 
+## 2.3.0-rc.6 · Server release candidate
+
+- Administrators can allow a device to add eligible rules-only interfaces to its local queue. The permission is off by default. Existing grants and the server order are preserved.
+- The web preview now matches client permissions. Resetting the order keeps local switches in place.
+- Explicit routes and their fallback paths remain active when users disable queue entries. Server restrictions still apply.
+- Compatible with macOS Preview 38 and Android 18. No client upgrade or new pairing is required.
+
 ## 2.3.0-rc.5 · Server release candidate, macOS Preview 38 and Android 18
 
 - Move interfaces between Queue, Rules only and Disabled. Restore disabled interfaces to their previous section. Explicit routes retain their priority.

@@ -73,6 +73,7 @@ func TestDeviceQueueSave(t *testing.T) {
 	if result, err := c.previewQueue(queuePreview{ID: "Phone", Address: "example.org"}); err != nil || result.Source != "Явное правило" {
 		t.Fatal(result, err)
 	}
+	q.LocalSections = &yes
 	q.DeviceQueue = []string{"default"}
 	q.Serial++
 	if _, err := c.manageClient(q); err != nil {
@@ -82,6 +83,7 @@ func TestDeviceQueueSave(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	q.Serial++
+	q.LocalSections = nil
 	q.UseShared = true
 	q.DeviceQueue = nil
 	if _, err := c.manageClient(q); err != nil {
@@ -91,7 +93,7 @@ func TestDeviceQueueSave(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	rec := c.clients.records["Phone"]
-	if rec.Serial != 4 || !rec.Private || !rec.LocalGroups || rec.DeviceQueue != nil || original != c.clients.invites["Phone"] {
+	if rec.Serial != 4 || !rec.Private || !rec.LocalGroups || !rec.LocalSections || rec.DeviceQueue != nil || original != c.clients.invites["Phone"] {
 		t.Fatal("queue edit changed registration")
 	}
 }

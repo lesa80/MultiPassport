@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {placeInterface} from './interfaceAccess.mjs'
+import {placeInterface,clientLocks} from './interfaceAccess.mjs'
 import {diagram,states} from './diagram.mjs'
 import {trafficRows,findRule,reservePath,changeList} from './navigation.mjs'
 
@@ -90,4 +90,21 @@ test('queue slots survive multiple disables, restores and cross-section moves',(
   place('b','rules')
   place('d','queue',1)
   assert.deepEqual(current,{ids:['a','d','c'],off:{}})
+})
+
+test('delegated sections respect locks and keep the default order separate',()=>{
+  const ids=['home','office','vpn','off'], order=['home','vpn'], off={off:0}
+  assert.deepEqual(clientLocks({},ids,order,off,false),['office','off'])
+  assert.deepEqual(clientLocks({},ids,order,off,true),['off'])
+  assert.deepEqual(clientLocks({rulesOnly:['office']},ids,order,off,true),['office','off'])
+  assert.deepEqual(clientLocks({interfaceAccess:{queue:order,rulesOnly:['office']}},ids,order,off,true),['office','off'])
+  assert.deepEqual(clientLocks({},ids,[],off,true),ids)
+  let state=placeInterface(order,off,'office','queue',0)
+  assert.deepEqual(state.ids,['office','home','vpn'])
+  state=placeInterface(state.ids,state.off,'office','off')
+  assert.deepEqual(state.ids,order)
+  state=placeInterface(state.ids,state.off,'office','restore')
+  assert.deepEqual(state.ids,['office','home','vpn'])
+  state=placeInterface(state.ids,state.off,'office','rules')
+  assert.deepEqual(state,{ids:order,off})
 })

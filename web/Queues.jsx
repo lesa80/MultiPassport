@@ -1,7 +1,7 @@
 import React,{useState} from 'react'
 import {ActionIcon,Alert,Button,SegmentedControl,Select,Switch,TextInput} from '@mantine/core'
 import {Layers,Monitor,GripVertical,ChevronUp,ChevronDown,Route,Network,Shield,MonitorSmartphone} from 'lucide-react'
-import {customOrder,inheritedOrder,permitted,placeInterface} from './interfaceAccess.mjs'
+import {clientLocks,customOrder,inheritedOrder,permitted,placeInterface} from './interfaceAccess.mjs'
 import {routeText} from './connections.mjs'
 import './queues.css'
 
@@ -70,12 +70,21 @@ function Board({cfg,order,off,ids,change,locked=[],client=false}){
   })}</div>
 }
 
-function ClientView({order,cfg,allowed,ids,off}){
+function ClientView({order,cfg,allowed,ids,off,locked}){
   const [draft,set]=useState({ids:order,off})
+  // A client reset clears the local order, preserving its power switches.
+  const reset=()=>{
+    let initial={ids:order,off}
+    for(const id of Object.keys(draft.off)){
+      if(!locked.includes(id))initial=placeInterface(initial.ids,initial.off,id,'off')
+    }
+    set(initial)
+  }
   return <div className="qPreview">
     <b>Предпросмотр клиента</b><small>Изменения здесь не отправляются на устройство.</small>
     {!allowed?<p>Управление очередью в клиенте выключено.</p>:<>
-      <Board client cfg={cfg} ids={ids} order={draft.ids} off={draft.off} change={set} locked={ids.filter(id=>!order.includes(id))}/>
+      <Button variant="subtle" size="compact-xs" onClick={reset}>Сбросить порядок</Button>
+      <Board client cfg={cfg} ids={ids} order={draft.ids} off={draft.off} change={set} locked={locked}/>
       <small>{!draft.ids.length?'Вне правил выход закрыт.':'Порядок · '+draft.ids.map(i=>cfg.routing.names[i]).join(' → ')} Явные правила продолжают работать.</small>
     </>}
   </div>
@@ -118,7 +127,7 @@ export default function Queues({device,d,cfg,dirty,patch,api,refresh}){
   const [draft,set]=useState(null),[busy,B]=useState(false),[error,E]=useState(''),[note,N]=useState('')
   const [client,showClient]=useState(false),[preview,show]=useState(false)
   const selected=dev?customOrder(dev):inheritedOrder(cfg)
-  const orig={ids:selected,off:(dev&&selected!==null?dev:cfg.routing).queueOff||{},allow:!!dev?.localGroups,serial:dev?.serial,revision:d.revision}
+  const orig={ids:selected,off:(dev&&selected!==null?dev:cfg.routing).queueOff||{},allow:!!dev?.localGroups,sections:!!dev?.localSections,serial:dev?.serial,revision:d.revision}
   const value=draft||orig, shared=inheritedOrder(cfg,dev),order=value.ids??shared
   const name=id=>cfg.routing.names[id]||id
   const stale=!!draft&&(draft.serial!==dev?.serial||draft.revision!==d.revision)
@@ -137,7 +146,7 @@ export default function Queues({device,d,cfg,dirty,patch,api,refresh}){
     }
     B(true);E('')
     try{
-      await api('clients',{action:'queue',id:dev.id,serial:value.serial,deviceQueue:value.ids,queueOff:value.ids===null?{}:value.off,useShared:value.ids===null,localGroups:value.allow,accessRevision:value.revision})
+      await api('clients',{action:'queue',id:dev.id,serial:value.serial,deviceQueue:value.ids,queueOff:value.ids===null?{}:value.off,useShared:value.ids===null,localGroups:value.allow,localSections:value.allow&&value.sections,accessRevision:value.revision})
       await refresh(true);set(null);N('Очередь сохранена. Изменения действуют для новых запросов.')
     }catch(err){E(err.message)}finally{B(false)}
   }
@@ -159,10 +168,13 @@ export default function Queues({device,d,cfg,dirty,patch,api,refresh}){
         <Board key={dev?.id||"shared"} cfg={cfg} order={order} ids={ids} locked={locked} off={value.off} change={editable&&!busy?change:null}/>
         {order.length===0&&<Alert color="orange">{dev?'Очередь закрыта. Запросы без маршрута остановятся.':'Добавьте хотя бы один интерфейс в общую очередь.'}</Alert>}
         {dev?<div className="qLine qFoot">
-          <Switch checked={value.allow} disabled={busy} label="Разрешить менять очередь в клиенте" onChange={e=>change({allow:e.currentTarget.checked})}/>
+          <Switch checked={value.allow} disabled={busy} label="Разрешить менять очередь в клиенте" onChange={e=>change({allow:e.currentTarget.checked,sections:e.currentTarget.checked&&value.sections})}/>
+          {value.allow&&<Switch checked={value.sections} disabled={busy} label="Разрешить перенос из «Только для правил»"
+            description="Устройство сможет отправлять обычные запросы через эти интерфейсы. Отключённые на сервере останутся заблокированными."
+            onChange={e=>change({sections:e.currentTarget.checked})}/>}
           <Button variant="subtle" size="xs" leftSection={<MonitorSmartphone size={16}/>} onClick={()=>showClient(!client)}>{client?'Скрыть клиент':'Вид в клиенте'}</Button>
         </div>:<div className="qFoot"><small>Наследуют общую очередь</small>{devices.filter(c=>!customOrder(c)).map(c=>c.label).join(', ')||'Пока нет устройств'}</div>}
-        {dev?.localGroups&&<small>Клиент может менять порядок в пределах этой очереди. Последний выбор виден после запроса по очереди.</small>}
+        {dev&&value.allow&&<small>Последний выбор виден после запроса по очереди. Сброс в клиенте возвращает порядок сервера и сохраняет положение переключателей.</small>}
         {dev?.clientQueue!=null&&<div>Последний выбор в клиенте · {dev.clientQueue.map(name).join(' → ')||'Все выключены'}</div>}
         {dirty&&dev&&<Alert>Сначала сохраните или отмените черновик сервера.</Alert>}
         {stale&&<Alert color="orange">Настройки изменились. Отмените правки и повторите.</Alert>}
@@ -173,7 +185,7 @@ export default function Queues({device,d,cfg,dirty,patch,api,refresh}){
           {!dev&&<Button variant="subtle" disabled={!order.length} onClick={()=>{patch({routing});set(null)}}>В черновик</Button>}
           <Button loading={busy} disabled={stale||(dev?dirty:!order.length)} onClick={save}>{dev?'Сохранить очередь':'Проверить изменения'}</Button>
         </div>}
-        {client&&<ClientView key={JSON.stringify(value)} order={order} cfg={cfg} allowed={value.allow} ids={ids} off={value.off}/>}
+        {client&&<ClientView key={JSON.stringify(value)} order={order} cfg={cfg} allowed={value.allow} ids={ids} off={value.off} locked={clientLocks(dev,ids,order,value.off,value.sections)}/>}
       </div>
     </div>
     {preview&&<Preview {...{api,d}} initial={dev}/>}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -17,7 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
+
 	"strings"
 	"time"
 
@@ -41,7 +42,7 @@ type enrollment struct {
 	access                                                                *interfaceAccess
 	tun                                                                   bool
 	rulesOnly                                                             []string
-	localGroups                                                           bool
+	localGroups, localSections                                            bool
 	settings                                                              *device.ClientSettings
 	managed, allowPrivate, pending, external, externalOnly, externalPanel bool
 	publicFallbacks                                                       []string
@@ -271,37 +272,34 @@ func (g *gateway) session(c exits.Config) device.Session {
 		}
 		s.Targets = append(s.Targets, t)
 	}
-	// A client may only reorder the interfaces in its actual server order.
-	// Rule-only destinations must not become public exits.
-	for _, id := range s.DefaultQueue {
-		name := id
-		if c.Routing != nil && c.Routing.Names[id] != "" {
-			name = c.Routing.Names[id]
-		}
-		s.Groups = append(s.Groups, device.Group{ID: id, Name: name})
-	}
-	sort.Slice(s.Groups, func(i, j int) bool { return s.Groups[i].ID < s.Groups[j].ID })
-	// Display-only IDs must never be accepted as routing or exclusion indices.
-	if enabled && queued && c.Routing != nil {
+	if queued {
+		// The default order is not a permission list. Old grants only allow
+		// reordering existing entries. Expanding the pool requires explicit
+		// delegation and cannot reopen an intentionally closed device queue.
+		s.QueueGroups = append([]string{}, s.DefaultQueue...)
 		off := e.queueOff
-		if e.queue == nil {
+		if e.queue == nil && c.Routing != nil {
 			off = c.Routing.QueueOff
 		}
-		for id := range c.Groups {
-			if !e.access.permits(id) || slices.Contains(s.DefaultQueue, id) {
+		for _, id := range slices.Sorted(maps.Keys(c.Groups)) {
+			if !e.access.permits(id) {
 				continue
 			}
-			name := c.Routing.Names[id]
-			if name == "" {
-				name = id
+			name := id
+			if c.Routing != nil && c.Routing.Names[id] != "" {
+				name = c.Routing.Names[id]
 			}
-			_, disabled := off[id]
-			s.Outside = append(s.Outside, device.OutsideGroup{ID: id, Name: name, Disabled: disabled})
+			if !slices.Contains(s.DefaultQueue, id) {
+				_, disabled := off[id]
+				if !e.localSections || len(s.DefaultQueue) == 0 || disabled ||
+					slices.Contains(e.rulesOnly, id) || e.access != nil && !slices.Contains(e.access.Queue, id) {
+					s.Outside = append(s.Outside, device.OutsideGroup{ID: id, Name: name, Disabled: disabled})
+					continue
+				}
+				s.QueueGroups = append(s.QueueGroups, id)
+			}
+			s.Groups = append(s.Groups, device.Group{ID: id, Name: name})
 		}
-		sort.Slice(s.Outside, func(i, j int) bool { return s.Outside[i].ID < s.Outside[j].ID })
-	}
-	if queued {
-		s.QueueGroups = append([]string{}, s.DefaultQueue...)
 	}
 	if len(e.Grants) == 0 {
 		data, _ := json.Marshal([]any{grants, e.tun, e.Checks, policy.PublicTCP, policy.publicFallbacks, s.Groups, s.Targets, s.AllowPrivate, s.DefaultQueue, s.QueueGroups, s.QueueOnly, s.Outside})

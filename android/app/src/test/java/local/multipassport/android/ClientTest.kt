@@ -72,6 +72,22 @@ class ClientTest {
     }
 
     @Test
+    fun delegatedRulesInterfaceCanMoveWithoutChangingDefaults() {
+        val start = base.copy(allowed = setOf("a", "b", "c"), defaults = listOf("a", "b"))
+        assertEquals(Lane.RULES, start.lane("c"))
+        val first = start.move("c", 0)
+        assertEquals(listOf("c", "a", "b"), first.active)
+        val off = first.toggle("c")
+        assertEquals(Lane.OFF, off.lane("c"))
+        assertEquals(start.active, off.active)
+        assertEquals(first, off.toggle("c"))
+        val rules = first.move("c", -1)
+        assertEquals(Lane.RULES, rules.toggle("c").toggle("c").lane("c"))
+        assertEquals(start, first.copy(custom = null))
+        assertEquals(start.active, first.copy(allowed = base.allowed).active)
+    }
+
+    @Test
     fun resetOnlyResetsOrder() {
         val current = base.toggle("c").move("b", 0)
         assertEquals(setOf("c"), current.copy(custom = null).disabled)

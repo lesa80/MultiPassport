@@ -44,3 +44,12 @@ export function placeInterface(order, disabled, id, section, pos) {
   full.forEach((key,index)=>{ if (Object.hasOwn(off,key)) off[key]=index+1 })
   return {ids:full.filter(key=>!Object.hasOwn(off,key)),off}
 }
+
+// Match gateway.session. Compute locks from the server policy, never from
+// the local draft, so moving a row out of the queue does not lock it there.
+export function clientLocks(device, ids, order, off, sections) {
+  return ids.filter(id => !order.includes(id) && (
+    !sections || !order.length || Object.hasOwn(off,id) || !permitted(device,id) ||
+    (device?.interfaceAccess && !device.interfaceAccess.queue?.includes(id))
+  ))
+}

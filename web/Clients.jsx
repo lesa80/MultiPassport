@@ -415,7 +415,7 @@ export default function Clients({ autoCreate,caption, d, api, refresh, Box, conf
                   <Switch label="Доступ к внутренним сетям" description="Только по правилам, включая домены с частными IP."
                     checked={form.private} onChange={e=>F({...form,private:e.currentTarget.checked})}/>
                   {!adding&&<Switch label="Изменение очереди в клиенте"
-                    description="Устройство сможет менять порядок и выключать интерфейсы в своей очереди."
+                    description="Устройство сможет менять порядок и выключать интерфейсы. Перенос из «Только для правил» настраивается в разделе «Очереди»."
                     checked={form.localGroups} onChange={e=>F({...form,localGroups:e.currentTarget.checked})}/>}
                 </section>
                 {!adding&&<section className="deviceSection">
