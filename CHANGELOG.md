@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 2.3.0-rc.3 · Server release candidate, macOS Preview 36 and Android 16
 
 - Use a common side panel for editing and reviewing server settings, routes, rules, groups and device permissions. Preserve inputs on Back and show permissions before generating a QR code.
 - Support a clean server without placeholder rules on macOS 36 and Android 16 when public TCP is explicitly granted. Keep the compatibility check optional and retain existing profiles.
