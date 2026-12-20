@@ -83,6 +83,7 @@ func (p *packetPipe) Write(b []byte) (int, error) {
 }
 
 type tunnel struct {
+	budget  *flowBudget
 	ctx     context.Context
 	dir     string
 	names   *packet.Names
@@ -102,7 +103,14 @@ func (t *tunnel) replace(up *upstream) {
 	t.names.Replace(up.s)
 	ctx, cancel := context.WithCancel(t.ctx)
 	t.stopUDP = cancel
-	h := &packet.Handler{Names: t.names, Peer: netip.MustParseAddr("198.18.0.2"), Client: up.c, Dir: t.dir, Slots: make(chan struct{}, 128), Owner: tcpIdentity, UDPOwner: udpIdentity, Emit: func(any) {}}
+	h := &packet.Handler{
+		Names: t.names, Peer: netip.MustParseAddr("198.18.0.2"), Client: up.c, Dir: t.dir,
+		Owner: tcpIdentity, UDPOwner: udpIdentity, Emit: func(any) {},
+		// Bound owner lookups separately so UDP bursts cannot starve TCP.
+		Slots: make(chan struct{}, 128), UDPSlots: make(chan struct{}, 96),
+		DNSStreamSlots: make(chan struct{}, 8), ProbeSlots: make(chan struct{}, 2),
+		Admit: t.budget.admitTUN,
+	}
 	h.Flows.Dir = t.dir
 	if !t.names.Full {
 		h.OtherDNS = otherDNS
@@ -111,7 +119,7 @@ func (t *tunnel) replace(up *upstream) {
 	t.handler.Store(h)
 }
 
-func openTunnel(ctx context.Context, dir string, up *upstream, m mode) (*tunnel, error) {
+func (b *flowBudget) openTunnel(ctx context.Context, dir string, up *upstream, m mode) (*tunnel, error) {
 	if startAdapter == nil {
 		return nil, errors.New("В этой сборке нет драйвера TUN")
 	}
@@ -124,7 +132,7 @@ func openTunnel(ctx context.Context, dir string, up *upstream, m mode) (*tunnel,
 		raw.Close()
 		return nil, e
 	}
-	t := &tunnel{ctx: ctx, dir: dir, names: packet.NewNames(up.s, m.scope == "full"), done: make(chan struct{})}
+	t := &tunnel{budget: b, ctx: ctx, dir: dir, names: packet.NewNames(up.s, m.scope == "full"), done: make(chan struct{})}
 	t.replace(up)
 	stack, e := core.CreateStack(&core.Config{LinkEndpoint: link, TransportHandler: t})
 	if e != nil {

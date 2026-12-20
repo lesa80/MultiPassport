@@ -1,16 +1,18 @@
 import React,{useState} from 'react'
-import {ActionIcon,Alert,Button,SegmentedControl,Select,Switch,TextInput} from '@mantine/core'
-import {Layers,Monitor,GripVertical,ChevronUp,ChevronDown,Route,Network,Shield,MonitorSmartphone} from 'lucide-react'
+import {ActionIcon,Alert,Button,Menu,SegmentedControl,Select,Switch,TextInput} from '@mantine/core'
+import {Layers,Monitor,GripVertical,Ellipsis,LockKeyhole,Route,Network,Shield,MonitorSmartphone} from 'lucide-react'
 import {clientLocks,customOrder,inheritedOrder,permitted,placeInterface} from './interfaceAccess.mjs'
 import {routeText} from './connections.mjs'
 import './queues.css'
 
-function Board({cfg,order,off,ids,change,locked=[],client=false}){
+function Board({cfg,order,off,ids,change,locked=[]}){
   const [over,highlight]=useState('')
+  const [menu,setMenu]=useState(null)
   const scope=React.useId()
   const allowed=id=>!!change&&ids.includes(id)&&!locked.includes(id)
   const place=(id,section,pos)=>{
     if(!allowed(id))return
+    setMenu(null)
     const next=placeInterface(order,off,id,section,pos)
     change(next)
   }
@@ -44,24 +46,29 @@ function Board({cfg,order,off,ids,change,locked=[],client=false}){
           const label=cfg.routing.names[id]||id
           const Icon=id==='default'?Network:Shield
           const movable=allowed(id)
-          const target=queued?'Только для правил':'В очередь'
           return <div key={id} className={queued?'qSlot':'qOther'}>
             {queued&&<span className="qNumber">{i+1}</span>}
             <div className={'qTile'+(over===id?' qOver':'')} draggable={movable}
-              onDragStart={e=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-mp-order',scope+'/'+id)}}
+              onContextMenu={movable?e=>{e.preventDefault();setMenu(id)}:undefined}
+              onDragStart={e=>{setMenu(null);e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-mp-order',scope+'/'+id)}}
               onDragEnd={()=>highlight('')} {...drop(section,queued?i:undefined,id)}>
               {movable&&<GripVertical size={17} className="qGrip"/>}
               <span className="qIcon"><Icon size={19}/></span>
               <div className="qName"><b>{label}</b><small>{locked.includes(id)?'Задано администратором':disabled?(off[id]?'Вернётся в очередь':'Вернётся в «Только для правил»'):routeText(cfg,id)}</small></div>
-              {movable&&<div className="qButtons">
-                {queued&&<>
-                  <ActionIcon variant="subtle" aria-label={'Выше · '+label} disabled={!i} onClick={()=>place(id,'queue',i-1)}><ChevronUp size={17}/></ActionIcon>
-                  <ActionIcon variant="subtle" aria-label={'Ниже · '+label} disabled={i===order.length-1} onClick={()=>place(id,'queue',i+1)}><ChevronDown size={17}/></ActionIcon>
-                </>}
-                <Button variant="subtle" size="compact-xs" aria-label={target+' · '+label} onClick={()=>place(id,queued?'rules':'queue')}>{target}</Button>
-                <Switch checked={!disabled} aria-label={client?label:'Включить · '+label}
-                  onChange={()=>place(id,disabled?'restore':'off')}/>
-              </div>}
+              {movable?<Menu position="bottom-end" opened={menu===id}
+                onChange={open=>setMenu(current=>open?id:current===id?null:current)} returnFocus>
+                <Menu.Target>
+                  <ActionIcon size="lg" variant="subtle" aria-label={'Действия · '+label}><Ellipsis size={21}/></ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {queued&&i>0&&<Menu.Item onClick={()=>place(id,'queue',i-1)}>Выше</Menu.Item>}
+                  {queued&&i+1<rows.length&&<Menu.Item onClick={()=>place(id,'queue',i+1)}>Ниже</Menu.Item>}
+                  {disabled&&<Menu.Item onClick={()=>place(id,'restore')}>Восстановить на прежнем месте</Menu.Item>}
+                  {!queued&&<Menu.Item onClick={()=>place(id,'queue')}>В конец очереди</Menu.Item>}
+                  {section!=='rules'&&<Menu.Item onClick={()=>place(id,'rules')}>Перенести в «Только для правил»</Menu.Item>}
+                  {!disabled&&<Menu.Item onClick={()=>place(id,'off')}>Временно отключить</Menu.Item>}
+                </Menu.Dropdown>
+              </Menu>:locked.includes(id)&&<LockKeyhole size={17} className="qGrip" aria-hidden="true"/>}
             </div>
           </div>
         })}
@@ -72,7 +79,7 @@ function Board({cfg,order,off,ids,change,locked=[],client=false}){
 
 function ClientView({order,cfg,allowed,ids,off,locked}){
   const [draft,set]=useState({ids:order,off})
-  // A client reset clears the local order, preserving its power switches.
+  // A client reset clears the local order, keeping temporary exclusions.
   const reset=()=>{
     let initial={ids:order,off}
     for(const id of Object.keys(draft.off)){
@@ -84,7 +91,7 @@ function ClientView({order,cfg,allowed,ids,off,locked}){
     <b>Предпросмотр клиента</b><small>Изменения здесь не отправляются на устройство.</small>
     {!allowed?<p>Управление очередью в клиенте выключено.</p>:<>
       <Button variant="subtle" size="compact-xs" onClick={reset}>Сбросить порядок</Button>
-      <Board client cfg={cfg} ids={ids} order={draft.ids} off={draft.off} change={set} locked={locked}/>
+      <Board cfg={cfg} ids={ids} order={draft.ids} off={draft.off} change={set} locked={locked}/>
       <small>{!draft.ids.length?'Вне правил выход закрыт.':'Порядок · '+draft.ids.map(i=>cfg.routing.names[i]).join(' → ')} Явные правила продолжают работать.</small>
     </>}
   </div>
@@ -174,7 +181,7 @@ export default function Queues({device,d,cfg,dirty,patch,api,refresh}){
             onChange={e=>change({sections:e.currentTarget.checked})}/>}
           <Button variant="subtle" size="xs" leftSection={<MonitorSmartphone size={16}/>} onClick={()=>showClient(!client)}>{client?'Скрыть клиент':'Вид в клиенте'}</Button>
         </div>:<div className="qFoot"><small>Наследуют общую очередь</small>{devices.filter(c=>!customOrder(c)).map(c=>c.label).join(', ')||'Пока нет устройств'}</div>}
-        {dev&&value.allow&&<small>Последний выбор виден после запроса по очереди. Сброс в клиенте возвращает порядок сервера и сохраняет положение переключателей.</small>}
+        {dev&&value.allow&&<small>Последний выбор виден после запроса по очереди. Сброс в клиенте возвращает порядок сервера и оставляет отключённые интерфейсы выключенными.</small>}
         {dev?.clientQueue!=null&&<div>Последний выбор в клиенте · {dev.clientQueue.map(name).join(' → ')||'Все выключены'}</div>}
         {dirty&&dev&&<Alert>Сначала сохраните или отмените черновик сервера.</Alert>}
         {stale&&<Alert color="orange">Настройки изменились. Отмените правки и повторите.</Alert>}

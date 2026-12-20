@@ -78,6 +78,9 @@ func (u *ui) toggle() {
 	u.render()
 	dir := device.SelectedDir(u.root)
 	port := u.port
+	if port == 0 {
+		port = loadPort(u.root)
+	}
 	go func() {
 		p, up, err := u.start(ctx, gen, dir, port)
 		if ctx.Err() != nil {
@@ -100,6 +103,12 @@ func (u *ui) toggle() {
 			u.p = p
 			if p.addr.IsValid() {
 				u.port = int(p.addr.Port())
+				if port != 0 && u.port != port {
+					u.notice = "Прежний порт недоступен. Скопируйте новый адрес прокси в настройки приложений."
+				}
+				if e := rememberPort(u.root, u.port); e != nil {
+					u.notice += " Не удалось сохранить порт для следующего запуска."
+				}
 			}
 			u.render()
 			go u.watch(gen, dir, p, up)

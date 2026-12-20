@@ -36,6 +36,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -683,14 +685,14 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun GroupList(g: Choices, done: () -> Unit) {
         var confirm by remember { mutableStateOf<Group?>(null) }
-        var edit by remember { mutableStateOf<String?>(null) }
+        var edit by remember(g) { mutableStateOf<String?>(null) }
         val headers = remember { mutableMapOf<Lane, Float>() }
         val centers = remember { mutableMapOf<String, Float>() }
         var target by remember { mutableStateOf<Lane?>(null) }
         fun laneAt(y: Float) = Lane.entries.lastOrNull { y >= (headers[it] ?: Float.MAX_VALUE) }
         val ids = g.queue + g.groups.map { it.id }.filterNot { it in g.queue }
         Text(
-            "Перетащите интерфейс за ручку или нажмите на неё. Замок означает, что выбор задан на сервере.",
+            "Перетащите интерфейс за ручку слева или откройте меню «⋯» справа. Замок означает, что выбор задан на сервере.",
             fontSize = 14.sp,
         )
         for (lane in Lane.entries) {
@@ -741,7 +743,6 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Box(
                                     Modifier.size(48.dp)
-                                        .clickable { edit = if (edit == id) null else id }
                                         .pointerInput(g, id, allowed) {
                                             if (!allowed) return@pointerInput
                                             var start = 0f
@@ -778,40 +779,56 @@ class MainActivity : ComponentActivity() {
                                     Modifier.weight(1f).padding(end = 6.dp),
                                     fontSize = 15.sp,
                                 )
-                                if (allowed) Switch(
-                                    checked = lane != Lane.OFF,
-                                    onCheckedChange = { on ->
-                                        if (on) Client.change(this@MainActivity) { it.toggle(id) }
-                                        else confirm = group
-                                    },
-                                )
-                            }
-                            if (edit == id) {
-                                if (!allowed)
-                                    Text(
-                                        "Положение интерфейса задано на сервере.",
-                                        Modifier.padding(14.dp),
-                                    )
-                                else
-                                    Column(Modifier.padding(start = 16.dp)) {
-                                        if (shared)
-                                            Row {
-                                                TextButton(
+                                if (allowed) {
+                                    Box {
+                                        IconButton(
+                                            onClick = { edit = id },
+                                            modifier = Modifier.semantics {
+                                                contentDescription = "Действия · " + group.name
+                                            },
+                                        ) { Text("⋯", fontSize = 24.sp) }
+                                        DropdownMenu(expanded = edit == id, onDismissRequest = { edit = null }) {
+                                            if (shared && index > 0)
+                                                DropdownMenuItem(
+                                                    text = { Text("Выше") },
                                                     onClick = { move(g.queue.indexOf(g.active[index - 1])) },
-                                                    enabled = index > 0,
-                                                ) {
-                                                    Text("Выше")
-                                                }
-                                                TextButton(
+                                                )
+                                            if (shared && index in 0 until g.active.lastIndex)
+                                                DropdownMenuItem(
+                                                    text = { Text("Ниже") },
                                                     onClick = { move(g.queue.indexOf(g.active[index + 1])) },
-                                                    enabled = index < g.active.lastIndex,
-                                                ) {
-                                                    Text("Ниже")
-                                                }
-                                            }
-                                        if (!shared) TextButton(onClick = { move(g.queue.size) }) { Text("В очередь") }
-                                        if (lane != Lane.RULES) TextButton(onClick = { move(-1) }) { Text("Только для правил") }
+                                                )
+                                            if (lane == Lane.OFF)
+                                                DropdownMenuItem(
+                                                    text = { Text("Восстановить на прежнем месте") },
+                                                    onClick = {
+                                                        edit = null
+                                                        Client.change(this@MainActivity) {
+                                                            if (id in it.allowed && id in it.disabled) it.toggle(id) else it
+                                                        }
+                                                    },
+                                                )
+                                            if (!shared)
+                                                DropdownMenuItem(
+                                                    text = { Text("В конец очереди") },
+                                                    onClick = { move(g.queue.size) },
+                                                )
+                                            if (lane != Lane.RULES)
+                                                DropdownMenuItem(
+                                                    text = { Text("Перенести в «Только для правил»") },
+                                                    onClick = { move(-1) },
+                                                )
+                                            if (lane != Lane.OFF)
+                                                DropdownMenuItem(
+                                                    text = { Text("Временно отключить") },
+                                                    onClick = {
+                                                        edit = null
+                                                        confirm = group
+                                                    },
+                                                )
+                                        }
                                     }
+                                }
                             }
                         }
                     }
@@ -835,7 +852,7 @@ class MainActivity : ComponentActivity() {
                     TextButton(
                         onClick = {
                             Client.change(this@MainActivity) {
-                                if (group.id in it.disabled) it else it.toggle(group.id)
+                                if (group.id in it.allowed && group.id !in it.disabled) it.toggle(group.id) else it
                             }
                             confirm = null
                         }
