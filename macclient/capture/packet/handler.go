@@ -25,11 +25,15 @@ type Handler struct {
 	Peer     netip.Addr
 	UDP      string
 	// Android can change the UDP policy without dropping the TCP stack.
-	UDPSession        func() (context.Context, device.Session)
-	Names             *Names
-	Client            device.Client
-	Dir               string
-	Slots             chan struct{}
+	UDPSession func() (context.Context, device.Session)
+	Names      *Names
+	Client     device.Client
+	Dir        string
+	Slots      chan struct{}
+	// Optional independent pre-dial limits. Other platforms keep using Slots.
+	UDPSlots, DNSStreamSlots, ProbeSlots chan struct{}
+	// Admit runs after owner verification. A nil release rejects the flow.
+	Admit             func(app string, udp bool) (release func())
 	Owner             func(string, string) device.Process
 	UDPOwner          func(string, string) device.Process
 	SystemDestination func(string, string) bool
@@ -108,9 +112,13 @@ func (h *Handler) acceptUDP(c net.Conn) {
 	if mode != "rules" && mode != "all" {
 		return
 	}
+	slots := h.Slots
+	if h.UDPSlots != nil {
+		slots = h.UDPSlots
+	}
 	select {
-	case h.Slots <- struct{}{}:
-		defer func() { <-h.Slots }()
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
 	default:
 		return
 	}
@@ -146,6 +154,13 @@ func (h *Handler) acceptUDP(c net.Conn) {
 		stop := context.AfterFunc(ctx, func() { c.Close() })
 		defer stop()
 	}
+	if h.Admit != nil {
+		release := h.Admit(app, true)
+		if release == nil {
+			return
+		}
+		defer release()
+	}
 	flow, d, err := h.Flows.Open(ctx, h.Client.WithIdentity(owner.Identity), policy, target, app, network, c)
 	if err != nil {
 		h.Emit(map[string]string{"error": err.Error(), "target": target})
@@ -173,13 +188,22 @@ func allowedDatagram(s device.Session, target, network string, owner device.Proc
 func (h *Handler) HandleTCP(c adapter.TCPConn) { go h.accept(c) }
 func (h *Handler) accept(c net.Conn) {
 	defer c.Close()
+	dst := c.LocalAddr().String()
+	dns := h.dnsAddress(dst)
+	slots := h.Slots
+	switch {
+	case dns && h.DNSStreamSlots != nil:
+		slots = h.DNSStreamSlots
+	case dst == ProbeEndpoint && h.ProbeSlots != nil:
+		slots = h.ProbeSlots
+	}
 	select {
-	case h.Slots <- struct{}{}:
-		defer func() { <-h.Slots }()
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
 	default:
 		return
 	}
-	if h.dnsAddress(c.LocalAddr().String()) {
+	if dns {
 		c.SetDeadline(time.Now().Add(3 * time.Second))
 		var size uint16
 		if binary.Read(c, binary.BigEndian, &size) != nil || size > 4096 {
@@ -197,18 +221,19 @@ func (h *Handler) accept(c net.Conn) {
 		c.Write(reply)
 		return
 	}
-	if c.LocalAddr().String() == ProbeEndpoint {
+	if dst == ProbeEndpoint {
 		h.serveProbe(c)
 		return
 	}
-	target, ok := h.Names.Destination(c.LocalAddr().String())
+	target, ok := h.Names.Destination(dst)
 	if !ok {
 		return
 	}
-	src, dst := c.RemoteAddr().String(), c.LocalAddr().String()
+	src := c.RemoteAddr().String()
 	owner := h.Owner(src, dst)
 	app := owner.Name
 	reader := io.Reader(c)
+	knownOwner := app != ""
 	if app == "" && h.SystemDestination != nil && h.SystemDestination(target, dst) {
 		// Only the TUN may carry system HTTPS. Require both a matching
 		// DNS mapping and TLS server name before using the ordinary rules.
@@ -223,19 +248,27 @@ func (h *Handler) accept(c net.Conn) {
 			h.Emit(map[string]string{"error": "Не удалось подтвердить системное HTTPS-соединение", "systemCheck": reason, "target": target})
 			return
 		}
-	} else if app != "" && target == dst && strings.HasSuffix(target, ":443") && !h.Names.Matches(strings.TrimSuffix(target, ":443")) {
+	}
+	if app == "" {
+		h.Emit(map[string]string{"error": "Владелец сокета не определён", "target": target})
+		return
+	}
+	if h.Admit != nil {
+		release := h.Admit(app, false)
+		if release == nil {
+			return
+		}
+		defer release()
+	}
+	if knownOwner && target == dst && strings.HasSuffix(target, ":443") && !h.Names.Matches(strings.TrimSuffix(target, ":443")) {
 		var sni string
 		sni, reader = InspectHello(c)
 		if h.Names.Matches(sni) {
 			target = net.JoinHostPort(sni, "443")
 		}
 	}
-	if app == "" {
-		h.Emit(map[string]string{"error": "Владелец сокета не определён", "target": target})
-		return
-	}
 	network := "tcp4"
-	if strings.HasPrefix(c.LocalAddr().String(), "[") {
+	if strings.HasPrefix(dst, "[") {
 		network = "tcp6"
 	}
 	flow, d, err := h.Flows.Open(context.Background(), h.Client.WithIdentity(owner.Identity), h.Names.Policy(), target, app, network, c)

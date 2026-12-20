@@ -5,7 +5,12 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"multipassport.local/v2/internal/clientupdate"
 	"net/url"
+	"strconv"
 )
+
+const previewBuild = 5
+
+func previewName() string { return "Preview " + strconv.Itoa(previewBuild) }
 
 func (u *ui) updates() {
 	if u.checking {
@@ -16,7 +21,7 @@ func (u *ui) updates() {
 	d := dialog.NewInformation("Обновления", "Проверяем GitHub Releases…", u.w)
 	d.Show()
 	go func() {
-		r := clientupdate.Check("windows-preview", 2)
+		r := clientupdate.Check("windows-preview", previewBuild)
 		fyne.Do(func() {
 			u.checking = false
 			d.Hide()

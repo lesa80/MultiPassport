@@ -153,7 +153,7 @@ func TestCONNECT(t *testing.T) {
 		t.Fatal(err)
 	}
 	try := func(app string) (*proxy, net.Conn, *bufio.Reader) {
-		p, e := listen(ctx, dir, &upstream{c, got}, func(a, b netip.AddrPort) string { return app }, 0)
+		p, e := new(flowBudget).listen(ctx, dir, &upstream{c, got}, func(a, b netip.AddrPort) string { return app }, 0)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -208,10 +208,14 @@ func TestScreens(t *testing.T) {
 	snap := func(name string) {
 		t.Helper()
 		u.render()
-		w.Resize(fyne.NewSize(410, 515))
+		size := fyne.NewSize(410, 515)
+		if name == "queue" || name == "mixed" {
+			size = fyne.NewSize(418, 684)
+		}
+		w.Resize(size)
 		w.Show()
 		im := w.Canvas().Capture()
-		if im.Bounds().Dx() > 420 || im.Bounds().Dy() > 524 {
+		if im.Bounds().Dx() > int(size.Width)+10 || im.Bounds().Dy() > int(size.Height)+10 {
 			t.Error(name, im.Bounds())
 		}
 		if out := os.Getenv("MP_PREVIEW_DIR"); out != "" {
@@ -228,15 +232,21 @@ func TestScreens(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "endpoint"), []byte("192.0.2.1:18784"), 0600)
 	os.WriteFile(filepath.Join(root, "server.json"), []byte("{\"name\":\"Мой сервер\"}"), 0600)
 	snap("home")
-	u.active = &upstream{s: profile()}
+	u.active = &upstream{c: device.Client{Endpoint: "192.0.2.1:18784"}, s: profile()}
+	u.cancel = func() {}
 	u.p = &proxy{addr: netip.MustParseAddrPort("127.0.0.1:51821")}
 	snap("connected")
 	u.p.tun = &tunnel{}
 	u.p.mode.scope = "full"
 	u.p.addr = netip.AddrPort{}
 	snap("full")
-	u.page = "queue"
+	u.active.c.Endpoint = "192.168.1.10:18784"
 	snap("queue")
+	u.p.addr = netip.MustParseAddrPort("127.0.0.1:51821")
+	if err := saveChoice(root, u.active.s, "extra", 2, ""); err != nil {
+		t.Fatal(err)
+	}
+	snap("mixed")
 	u.page = "servers"
 	snap("servers")
 }

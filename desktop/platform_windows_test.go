@@ -17,6 +17,9 @@ func TestCurrentWindowsUser(t *testing.T) {
 	if err != nil || !bytes.Equal(plain, recovered) {
 		t.Fatal("DPAPI unprotect", err)
 	}
+}
+
+func TestWindowsSocketOwner(t *testing.T) {
 	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)

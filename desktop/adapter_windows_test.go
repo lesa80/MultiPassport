@@ -46,7 +46,7 @@ func TestWindowsTunnel(t *testing.T) {
 	c := device.Client{Mode: "scoped", Endpoint: srv.Listener.Addr().String(), TLS: srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
 	defer cancel()
-	tun, e := openTunnel(ctx, t.TempDir(), &upstream{c, s}, mode{scope: "scoped"})
+	tun, e := new(flowBudget).openTunnel(ctx, t.TempDir(), &upstream{c, s}, mode{scope: "scoped"})
 	if e != nil {
 		t.Fatal(e)
 	}

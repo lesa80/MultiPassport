@@ -80,7 +80,7 @@ static int stream(IMFMediaSource *source, IMFAttributes *cfg, HMODULE plat, HMOD
         if (!ok) return 1;
     }
 }
-static int acquire(HMODULE mf, HMODULE plat, HMODULE rw) {
+static int acquire(HMODULE mf, HMODULE plat, HMODULE rw, int index) {
     API(plat, MFCreateAttributes);
     API(mf, MFEnumDeviceSources);
     ComPtr<IMFAttributes> attr;
@@ -90,21 +90,31 @@ static int acquire(HMODULE mf, HMODULE plat, HMODULE rw) {
     UINT32 count = 0;
     CHECK(MFEnumDeviceSources(attr.Get(),&cams,&count));
     int result = 1;
-    for(UINT32 i=0; i<count; ++i) {
+    if (index == -1 && count <= 64) {
+        // Enumerating the sources does not activate any of the cameras.
+        bool ok = sendAll(&count, sizeof(count));
+        for (UINT32 i=0; ok && i<count; ++i) {
+            WCHAR name[256] = {};
+            UINT32 len = 0;
+            if (FAILED(cams[i]->GetString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, name, 256, &len)) || len >= 256)
+                len = 0;
+            ok = sendAll(&len, sizeof(len)) && sendAll(name, len*sizeof(WCHAR));
+        }
+        result = ok ? 0 : 1;
+    } else if (index >= 0 && UINT32(index) < count) {
         ComPtr<IMFMediaSource> src;
-        if(SUCCEEDED(cams[i]->ActivateObject(IID_PPV_ARGS(&src)))) {
+        if(SUCCEEDED(cams[index]->ActivateObject(IID_PPV_ARGS(&src)))) {
             attr->DeleteAllItems();
             result = stream(src.Get(),attr.Get(),plat,rw);
             src->Shutdown();
-            cams[i]->ShutdownObject();
-            break;
+            cams[index]->ShutdownObject();
         }
     }
     for(UINT32 i=0; i<count; ++i) cams[i]->Release();
     CoTaskMemFree(cams);
     return result;
 }
-extern "C" int mpCamera() {
+extern "C" int mpCamera(int index) {
     HMODULE mf=LoadLibraryExW(L"mf.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
     HMODULE plat=LoadLibraryExW(L"mfplat.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
     HMODULE rw=LoadLibraryExW(L"mfreadwrite.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -113,7 +123,7 @@ extern "C" int mpCamera() {
     API(plat, MFShutdown);
     CHECK(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
     CHECK(MFStartup(MF_VERSION,MFSTARTUP_FULL));
-    int result=acquire(mf,plat,rw);
+    int result=acquire(mf,plat,rw,index);
     MFShutdown();
     CoUninitialize();
     return result;

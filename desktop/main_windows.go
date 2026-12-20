@@ -9,11 +9,12 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
 	"golang.org/x/sys/windows"
+	"multipassport.local/v2/internal/device"
 )
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		println("MultiPassport 2.3.0 Preview 2")
+		println("MultiPassport " + device.Version + " " + previewName())
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--tun-worker" {
@@ -26,7 +27,7 @@ func main() {
 
 	appearance(a)
 	w := a.NewWindow("MultiPassport")
-	w.Resize(fyne.NewSize(418, 572))
+	w.Resize(fyne.NewSize(418, 684))
 	base, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
 	if err == nil {
 		base = filepath.Join(base, "MultiPassport", "Preview")

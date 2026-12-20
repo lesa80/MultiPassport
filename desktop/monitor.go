@@ -13,7 +13,7 @@ import (
 )
 
 func (p *proxy) report(ctx context.Context, u *upstream, start int64, state string) {
-	r := device.Runtime{Scope: p.mode.scope, Build: "Windows Preview 2", State: state, Remote: device.ExternalEndpoint(u.c.Endpoint), ProxyPort: p.addr.Port(), Started: start}
+	r := device.Runtime{Scope: p.mode.scope, Build: "Windows " + previewName(), State: state, Remote: device.ExternalEndpoint(u.c.Endpoint), ProxyPort: p.addr.Port(), Started: start}
 	if p.tun != nil {
 		r.Interface = "MultiPassport"
 		r.DNS = state == "connected"
@@ -21,9 +21,11 @@ func (p *proxy) report(ctx context.Context, u *upstream, start int64, state stri
 		if s := u.s.Settings; s != nil {
 			r.IPv6 = s.IPv6
 			r.UDP = s.UDP
-			r.Resume = s.Resume
-			r.Recover = s.Recover
 		}
+	}
+	if s := u.s.Settings; s != nil {
+		r.Resume = s.Resume
+		r.Recover = s.Recover
 	}
 	if state != "connected" {
 		_, _ = u.c.Report(ctx, r)
@@ -164,7 +166,7 @@ func (u *ui) watch(gen int, dir string, p *proxy, up *upstream) {
 		if p.ctx.Err() != nil {
 			return
 		}
-		if up.s.Settings != nil && !up.s.Settings.Recover && p.tun != nil {
+		if up.s.Settings != nil && !up.s.Settings.Recover {
 			stop("Связь потеряна. Автовосстановление отключено на сервере.")
 			return
 		}
@@ -194,6 +196,7 @@ func (u *ui) start(ctx context.Context, gen int, dir string, port int) (*proxy, 
 		return nil, nil, ctx.Err()
 	}
 	p := &proxy{ctx: ctx, dir: dir}
+	budget := new(flowBudget)
 	var tun *tunnel
 	if m.scope != "proxy" {
 		fyne.Do(func() {
@@ -202,13 +205,13 @@ func (u *ui) start(ctx context.Context, gen int, dir string, port int) (*proxy, 
 				u.render()
 			}
 		})
-		tun, e = openTunnel(ctx, dir, up, m)
+		tun, e = budget.openTunnel(ctx, dir, up, m)
 		if e != nil {
 			return nil, nil, e
 		}
 	}
 	if m.proxy {
-		p, e = listen(ctx, dir, up, u.who, port)
+		p, e = budget.listenPreferred(ctx, dir, up, u.who, port)
 		if e != nil {
 			return nil, nil, errors.New("Не удалось открыть порт локального прокси")
 		}

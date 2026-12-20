@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -84,7 +86,7 @@ func (u *ui) render() {
 		quit := fyne.NewMenuItem("Выйти", func() { u.shutdown(); u.a.Quit() })
 		quit.IsQuit = true
 		quit.Disabled = u.busy
-		panelItem := fyne.NewMenuItem("Веб-панель", func() { open(); u.openPanel() })
+		panelItem := fyne.NewMenuItem("Веб-интерфейс", func() { open(); u.openPanel() })
 		panelItem.Disabled = u.active == nil
 		u.tray.SetSystemTrayMenu(fyne.NewMenu("MultiPassport", fyne.NewMenuItem("Открыть MultiPassport", open), toggle, panelItem, fyne.NewMenuItem("Проверить обновления", u.updates), quit))
 	}
@@ -144,6 +146,9 @@ func (u *ui) render() {
 			detail := widget.NewLabel(addr)
 			detail.Wrapping = fyne.TextWrapWord
 			list.Add(container.NewVBox(container.NewBorder(nil, nil, nil, remove, choose), detail))
+			if r.Selected && u.active != nil && u.p != nil && u.p.tun != nil && u.p.addr.IsValid() {
+				list.Add(container.NewBorder(nil, nil, widget.NewLabel("Прокси"), nil, u.copyProxy()))
+			}
 		}
 		if u.cancel == nil {
 			list.Add(btn("Добавить сервер", theme.ContentAddIcon(), goPage("add")))
@@ -151,46 +156,64 @@ func (u *ui) render() {
 			list.Add(note("Отключитесь, чтобы сменить сервер или добавить новый."))
 		}
 		body = container.NewBorder(header("Серверы"), nil, nil, nil, container.NewVScroll(list))
-	case u.page == "queue" && u.active != nil:
-		body = container.NewBorder(header("Подключения"), nil, nil, nil, u.queue())
 	default:
-		content := container.NewVBox(title(status), container.NewCenter(newPower(action, u.p != nil, u.toggle)))
+		connected := u.active != nil && u.p != nil
+		content := container.NewVBox(title(status))
+		scroll := container.NewVScroll(content)
+		if connected && u.p.tun != nil {
+			mode := "Полный режим"
+			if u.p.mode.scope == "scoped" {
+				mode = "По правилам"
+			}
+			content.Add(container.NewCenter(canvas.NewText(mode+" · DNS проверен", theme.ForegroundColor())))
+		}
+		content.Add(container.NewCenter(newPower(action, connected, u.toggle)))
 		if u.notice != "" {
 			content.Add(note(u.notice))
 		}
-		content.Add(line(name, theme.StorageIcon(), goPage("servers")))
-		if u.active != nil && u.p != nil {
-			content.Add(line("Подключения", theme.ListIcon(), goPage("queue")))
-			if u.p.tun != nil {
-				mode := "Полный режим"
-				if u.p.mode.scope == "scoped" {
-					mode = "По правилам"
-				}
-				content.Add(note(mode + " · TUN и DNS проверены"))
+		if connected {
+			location := "В локальной сети"
+			if device.ExternalEndpoint(u.active.c.Endpoint) {
+				location = "Через интернет"
 			}
-			if u.p.addr.IsValid() {
-				addr := u.p.addr.String()
-				copyAddr := btn(addr, theme.ContentCopyIcon(), func() {
-					u.a.Clipboard().SetContent(addr)
-					dialog.ShowInformation("Адрес скопирован", "Укажите этот HTTP-прокси в приложении для HTTPS-соединений.", u.w)
-				})
-				content.Add(copyAddr)
-				if u.p.tun == nil {
-					content.Add(note("Только для приложений с этим прокси."))
-				}
+			content.Add(serverLine(name, location, goPage("servers")))
+			if u.p.tun == nil && u.p.addr.IsValid() {
+				content.Add(u.copyProxy())
 			}
-		} else if u.cancel == nil {
-			content.Add(note("Режим подключения задаётся на сервере."))
+			slot := container.NewStack()
+			slot.Add(u.queue(scroll, slot))
+			content.Add(slot)
+		} else {
+			content.Add(line(name, theme.StorageIcon(), goPage("servers")))
+			if u.cancel == nil {
+				content.Add(note("Режим подключения задаётся на сервере."))
+			}
 		}
-		panel := btn("Веб-панель", theme.NavigateNextIcon(), u.openPanel)
-		if u.active == nil {
+		panel := btn("Веб-интерфейс", theme.NavigateNextIcon(), u.openPanel)
+		if !connected {
 			panel.Disable()
 		}
-		version := btn("2.3.0 · Preview 2", theme.ViewRefreshIcon(), u.updates)
-
-		body = container.NewBorder(nil, container.NewHBox(panel, layout.NewSpacer(), version), nil, nil, container.NewVScroll(content))
+		version := btn(device.Version+" · "+previewName(), theme.ViewRefreshIcon(), u.updates)
+		body = container.NewBorder(nil, container.NewHBox(panel, layout.NewSpacer(), version), nil, nil, scroll)
 	}
 	u.w.SetContent(container.NewPadded(body))
+}
+
+func serverLine(name, location string, open func()) fyne.CanvasObject {
+	label := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	label.Truncation = fyne.TextTruncateEllipsis
+	place := canvas.NewText(location, theme.ForegroundColor())
+	place.TextSize = 13
+	row := container.NewBorder(nil, nil, container.NewCenter(widget.NewIcon(theme.StorageIcon())), container.NewHBox(container.NewCenter(place), widget.NewIcon(theme.NavigateNextIcon())), label)
+	return container.NewStack(widget.NewButton("", open), container.NewPadded(row))
+}
+
+func (u *ui) copyProxy() fyne.CanvasObject {
+	addr := u.p.addr.String()
+	return btn(addr, theme.ContentCopyIcon(), func() {
+		u.a.Clipboard().SetContent(addr)
+		dialog.ShowInformation("Адрес скопирован", "Укажите этот HTTP-прокси в приложении для HTTPS-соединений.", u.w)
+	})
 }
 
 func (u *ui) add(back bool) fyne.CanvasObject {
@@ -258,7 +281,13 @@ func decodeFrame(im image.Image) (string, error) {
 	if e != nil {
 		return "", bad
 	}
-	res, e := qrcode.NewQRCodeReader().Decode(bm, map[gozxing.DecodeHintType]interface{}{gozxing.DecodeHintType_TRY_HARDER: true})
+	reader := qrcode.NewQRCodeReader()
+	res, e := reader.Decode(bm, map[gozxing.DecodeHintType]interface{}{gozxing.DecodeHintType_TRY_HARDER: true})
+	if e != nil {
+		// For straight-on codes the quiet zone can be more reliable than
+		// locating alignment patterns. Reuse the already binarized frame.
+		res, e = reader.Decode(bm, map[gozxing.DecodeHintType]interface{}{gozxing.DecodeHintType_PURE_BARCODE: true})
+	}
 	if e != nil {
 		return "", bad
 	}
@@ -283,23 +312,30 @@ func newPower(label string, on bool, f func()) *power {
 	return p
 }
 func (p *power) CreateRenderer() fyne.WidgetRenderer {
-	fill := color.NRGBA{29, 100, 215, 255}
+	light, dark := "#3279ed", "#1851b9"
 	if p.on {
-		fill = color.NRGBA{0, 125, 105, 255}
+		light, dark = "#079a7b", "#006853"
 	}
-	ring := canvas.NewCircle(color.NRGBA{fill.R, fill.G, fill.B, 30})
-	ring.StrokeColor = fill
-	ring.StrokeWidth = 1
-	circle := canvas.NewCircle(fill)
+	var svg strings.Builder
+	fmt.Fprintf(&svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+        <defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="%s"/><stop offset="1" stop-color="%s"/></linearGradient></defs>
+        <circle cx="80" cy="80" r="79" stroke="%s" stroke-opacity=".25" fill="none"/>
+        <circle cx="80" cy="80" r="65" fill="url(#fill)"/>
+        <path stroke="%s" stroke-opacity=".55" d="`, light, dark, light, light)
+	for i := range 72 {
+		y, x := math.Sincos(float64(i) * math.Pi / 36)
+		fmt.Fprintf(&svg, "M%.2f %.2fL%.2f %.2f", 80+70*x, 80+70*y, 80+74*x, 80+74*y)
+	}
+	svg.WriteString(`"/></svg>`)
+	dial := canvas.NewImageFromResource(fyne.NewStaticResource("dial-"+dark+".svg", []byte(svg.String())))
+	dial.SetMinSize(fyne.NewSize(168, 168))
+	dial.FillMode = canvas.ImageFillContain
 	icon := canvas.NewImageFromResource(fyne.NewStaticResource("power.svg", []byte("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width='48' height='48'><path d='M24 4v19M12 10a18 18 0 1 0 24 0' stroke='white' stroke-width='3.3' stroke-linecap='round' fill='none'/></svg>")))
-	icon.SetMinSize(fyne.NewSize(46, 46))
+	icon.SetMinSize(fyne.NewSize(35, 35))
 	icon.FillMode = canvas.ImageFillContain
 	label := canvas.NewText(p.Text, color.White)
 	label.Alignment = fyne.TextAlignCenter
 	label.TextStyle.Bold = true
-	label.TextSize = 15
-	fixed := func(size float32, o fyne.CanvasObject) fyne.CanvasObject {
-		return container.NewCenter(container.NewGridWrap(fyne.NewSize(size, size), o))
-	}
-	return widget.NewSimpleRenderer(container.NewStack(fixed(187, ring), fixed(165, circle), container.NewCenter(container.NewVBox(icon, label))))
+	label.TextSize = 14
+	return widget.NewSimpleRenderer(container.NewStack(dial, container.NewCenter(container.NewVBox(icon, label))))
 }

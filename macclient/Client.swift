@@ -753,6 +753,35 @@ private struct ConnectionView: View {
         return true
     }
 
+    @ViewBuilder
+    private func groupActions(_ id: String, section: SectionKind, enabled: Bool) -> some View {
+        let active = tun.order.ids.filter { !tun.excluded.contains($0) }
+        if tun.order.supportsQueue, section == .queue, let index = active.firstIndex(of:id) {
+            if index > 0 {
+                Button("Выше") { tun.moveGroup(id,to:tun.order.ids.firstIndex(of:active[index-1])) }
+            }
+            if index+1 < active.count {
+                Button("Ниже") { tun.moveGroup(id,to:tun.order.ids.firstIndex(of:active[index+1])) }
+            }
+        }
+        if !enabled {
+            Button(tun.order.supportsQueue ? "Восстановить на прежнем месте" : "Включить") {
+                tun.setGroup(id,enabled:true)
+            }
+        }
+        if tun.order.supportsQueue {
+            if section != .queue {
+                Button("В конец очереди") { tun.moveGroup(id,to:tun.order.ids.count) }
+            }
+            if section != .rules {
+                Button("Перенести в «Только для правил»") { tun.moveGroup(id,to:nil) }
+            }
+        }
+        if enabled {
+            Button("Временно отключить") { tun.setGroup(id,enabled:false) }
+        }
+    }
+
     private func groupRow(_ group: ClientGroup, section: SectionKind) -> some View {
         let inQueue = section == .queue
         let id = group.id
@@ -779,30 +808,22 @@ private struct ConnectionView: View {
             if movable {
                 label.draggable(layout.dragPrefix + id) { Text(group.name).padding(7) }
                     .help(group.name + " · Перетащите для изменения очереди")
-                    .contextMenu {
-                        if inQueue, let index = active.firstIndex(of:id) {
-                            Button("Выше") {
-                                if index > 0 { tun.moveGroup(id,to:tun.order.ids.firstIndex(of:active[index-1])) }
-                            }.disabled(index == 0)
-                            Button("Ниже") {
-                                if index+1 < active.count { tun.moveGroup(id,to:tun.order.ids.firstIndex(of:active[index+1])) }
-                            }.disabled(index+1 == active.count)
-                            Divider()
-                        }
-                        if !inQueue {
-                            Button("В очередь") { tun.moveGroup(id,to:tun.order.ids.count) }
-                        }
-                        if section != .rules {
-                            Button("Только для правил") { tun.moveGroup(id,to:nil) }
-                        }
-                    }
+                    .contextMenu { groupActions(id,section:section,enabled:enabled) }
+            } else if !tun.order.supportsQueue {
+                label.contextMenu { groupActions(id,section:section,enabled:enabled) }
+                if !enabled { Text("Отключён").font(.caption).foregroundStyle(.secondary) }
             } else {
                 label.help(group.name + " · Положение задано на сервере")
             }
             if movable || !tun.order.supportsQueue {
-                Toggle(group.name,isOn:Binding(get:{ enabled },set:{ tun.setGroup(id,enabled:$0) }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                    .help(tun.queueOnly ? "Меняет только очередь. Явные правила продолжат работать." : "При отключении основной группы соединение и DNS пойдут напрямую с Mac.")
+                Menu {
+                    groupActions(id,section:section,enabled:enabled)
+                } label: {
+                    Image(systemName:"ellipsis").frame(width:28,height:28).contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Действия · " + group.name)
+                .help(tun.queueOnly ? "Действия · " + group.name : "При отключении основной группы соединение и DNS пойдут напрямую с Mac.")
             }
         }
         .background(layout.dropTarget == id ? Color.accentColor.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:6))
@@ -825,7 +846,7 @@ private struct ConnectionView: View {
                     if inQueue && tun.order.custom != nil {
                         Button("Сбросить") { tun.resetOrder() }
                             .buttonStyle(.link).font(.caption)
-                            .help("Вернуть порядок и состав очереди сервера, сохранив переключатели")
+                            .help("Вернуть порядок сервера. Отключённые интерфейсы останутся выключенными.")
                     }
                 }
                 if rows.isEmpty {
@@ -865,7 +886,7 @@ private struct ConnectionView: View {
                 Text(tun.queueOnly ? "Выключенные интерфейсы пропускаются в очереди. Явные правила сохраняются." : "Если основное подключение выключено, соединение и DNS идут напрямую с Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if !tun.order.allowed.isEmpty {
-                Text("Перетащите подключения для смены приоритета.")
+                Text("Перетащите интерфейс или откройте меню «⋯».")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

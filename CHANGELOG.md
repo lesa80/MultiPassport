@@ -1,5 +1,11 @@
 # Changes
 
+## 2.3.0-rc.7 · Server release candidate, macOS Preview 39, Android 19 and Windows Preview 5
+
+- Drag interfaces between sections or use the row menu to reorder, disable and restore them. Existing permissions, explicit routes and saved queue positions are preserved.
+- Windows now shows the queue on the home screen and limits concurrent connections per application. The installer recognises earlier previews and preserves the user profile.
+- Windows remains a preview. Some requests with curl timed out after the response body arrived during testing.
+
 ## 2.3.0-rc.6 · Server release candidate
 
 - Administrators can allow a device to add eligible rules-only interfaces to its local queue. The permission is off by default. Existing grants and the server order are preserved.
