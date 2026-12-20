@@ -7,6 +7,7 @@ import (
 	"image/draw"
 	"io"
 	"net/netip"
+	"os"
 	"testing"
 
 	"github.com/makiuchi-d/gozxing"
@@ -165,5 +166,30 @@ func TestSocketRows(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestRecoverSettings(t *testing.T) {
+	root := t.TempDir()
+	markResume(root, true)
+	if _, e := os.Stat(resumeMarker(root)); e != nil {
+		t.Fatal(e)
+	}
+	markResume(root, false)
+	if _, e := os.Stat(resumeMarker(root)); !os.IsNotExist(e) {
+		t.Fatal("manual stop did not clear resume")
+	}
+	a, b := profile(), profile()
+	b.Settings = &device.ClientSettings{Scope: "full", Recover: true}
+	if !settingsChanged(a, b) {
+		t.Fatal("new settings ignored")
+	}
+	a.Settings = &device.ClientSettings{Scope: "full", Recover: true}
+	if settingsChanged(a, b) {
+		t.Fatal("identical settings triggered restart")
+	}
+	b.Settings.UDP = "all"
+	if !settingsChanged(a, b) {
+		t.Fatal("new UDP rights ignored")
 	}
 }

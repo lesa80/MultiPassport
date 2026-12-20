@@ -23,21 +23,27 @@ jobs:
           cache: false
       - run: go run ./cmd/icons
       - run: python wintun.py
-      - name: Build native client and verify executable startup
-        run: |
-          windres app.rc -O coff -o resources_windows_amd64.syso
-          if ($LASTEXITCODE) { throw 'Windows resources' }
-          go build -tags wintun -trimpath -buildvcs=false -ldflags="-extldflags=-static -H=windowsgui -s -w" -o MultiPassport.exe .
-          if ($LASTEXITCODE) { throw 'Native build' }
-          $process = Start-Process -FilePath .\MultiPassport.exe -ArgumentList '--version' -Wait -PassThru
-          if ($process.ExitCode) { throw "Native executable failed: $($process.ExitCode)" }
-        env:
-          CGO_ENABLED: '1'
       - name: Test Windows sockets, DPAPI and ephemeral scoped tunnel
         run: go test -tags ci,wintun -timeout 120s -count=1 -v .
         env:
           CGO_ENABLED: '0'
           MP_WINDOWS_TUN_TEST: '1'
+      - name: Build native Windows client
+        run: |
+          windres app.rc -O coff -o resources_windows_amd64.syso
+          if ($LASTEXITCODE) { throw 'Windows resources' }
+          go build -tags wintun -trimpath -buildvcs=false -ldflags="-extldflags=-static -H=windowsgui -s -w" -o MultiPassport.exe .
+          if ($LASTEXITCODE) { throw 'Native build' }
+        env:
+          CGO_ENABLED: '1'
+      - name: Verify native executable startup
+        run: |
+          $process = Start-Process -FilePath .\MultiPassport.exe -ArgumentList '--version' -PassThru
+          if (!$process.WaitForExit(30000)) {
+              $process.Kill()
+              throw 'Windows startup timed out'
+          }
+          if ($process.ExitCode) { throw "Native executable failed: $($process.ExitCode)" }
       - name: Exercise per-user installer with offline fixtures
         run: |
           $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'Offline preview')

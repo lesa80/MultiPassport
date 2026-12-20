@@ -12,14 +12,14 @@ func tablePID(data []byte, src, dst netip.AddrPort, udp bool) uint32 {
 		return 0
 	}
 	v6 := src.Addr().Is6()
-	size, local, port, state := 24, 4, 8, 0
+	size, local, port, state, remotePort := 24, 4, 8, 0, 16
 	switch {
 	case udp && v6:
 		size, local, port = 28, 0, 20
 	case udp:
 		size, local, port = 12, 0, 4
 	case v6:
-		size, local, port, state = 56, 0, 20, 48
+		size, local, port, state, remotePort = 56, 0, 20, 48, 44
 	}
 	count := int(binary.LittleEndian.Uint32(data))
 	if count < 0 || count > (len(data)-4)/size {
@@ -43,7 +43,7 @@ func tablePID(data []byte, src, dst netip.AddrPort, udp bool) uint32 {
 		}
 		if !udp {
 			status := binary.LittleEndian.Uint32(r[state:])
-			if status != 5 && status != 3 || addr(r, port+4) != dst.Addr() || binary.BigEndian.Uint16(r[2*port+4-local:]) != dst.Port() {
+			if status != 5 && status != 3 || addr(r, port+4) != dst.Addr() || binary.BigEndian.Uint16(r[remotePort:]) != dst.Port() {
 				continue
 			}
 		}

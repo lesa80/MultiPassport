@@ -57,6 +57,9 @@ func configureAdapter(luid ip.LUID, full, v6 bool) error {
 		cfg.Metric = 1
 		cfg.NLMTU = 1500
 		cfg.DadTransmits = 0
+		cfg.RouterDiscoveryBehavior = ip.RouterDiscoveryDisabled
+		cfg.ManagedAddressConfigurationSupported = false
+		cfg.OtherStatefulConfigurationSupported = false
 		if e = cfg.Set(); e != nil {
 			return e
 		}

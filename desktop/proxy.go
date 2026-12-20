@@ -18,10 +18,10 @@ type upstream struct {
 	s device.Session
 }
 
-func connect(ctx context.Context, dir string, v device.KeyStore, lookup func(context.Context, string, string) ([]netip.Addr, error)) (*upstream, error) {
+func connect(ctx context.Context, dir string, v device.KeyStore, lookup func(context.Context, string, string) ([]netip.Addr, error), underlay bool) (*upstream, error) {
 	c, s, err := device.ConnectSealed(ctx, dir, "", v, lookup, func(c *device.Client) error {
 		c.Mode = "proxy"
-		if prepareClient != nil {
+		if underlay && prepareClient != nil {
 			return prepareClient(c)
 		}
 		return nil
@@ -32,6 +32,15 @@ func connect(ctx context.Context, dir string, v device.KeyStore, lookup func(con
 	m, e := plan(s)
 	if e != nil {
 		return nil, e
+	}
+	if !underlay && prepareClient != nil {
+		if e := prepareClient(&c); e != nil {
+			return nil, e
+		}
+		// A proxy-only profile keeps the existing Windows default route.
+		if m.scope == "proxy" {
+			c.Prepare = nil
+		}
 	}
 	c.Mode = m.scope
 	return &upstream{c, s}, nil

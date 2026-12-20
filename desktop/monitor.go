@@ -59,6 +59,7 @@ func (u *ui) watch(gen int, dir string, p *proxy, up *upstream) {
 		p.current.Store(nil)
 		fyne.Do(func() {
 			if gen == u.gen {
+				markResume(u.root, false)
 				u.shutdown()
 				u.page = ""
 				u.notice = msg
@@ -119,14 +120,14 @@ func (u *ui) watch(gen int, dir string, p *proxy, up *upstream) {
 			if p.tun != nil {
 				lookup = serverLookup
 			}
-			next, err = connect(ctx, dir, u.store, lookup)
+			next, err = connect(ctx, dir, u.store, lookup, p.tun != nil)
 		} else {
 			var s device.Session
 			s, err = up.c.Session(ctx)
 			next = &upstream{up.c, s}
 			if err == nil && p.tun != nil && device.ExternalEndpoint(up.c.Endpoint) && time.Since(probe) >= 30*time.Second {
 				if local, e := up.c.LocalSession(ctx, dir, "", serverLookup); e == nil && local.Revision == up.s.Revision {
-					if preferred, e := connect(ctx, dir, u.store, serverLookup); e == nil {
+					if preferred, e := connect(ctx, dir, u.store, serverLookup, true); e == nil {
 						next = preferred
 					}
 				}
@@ -181,7 +182,7 @@ func settingsChanged(a, b device.Session) bool {
 }
 
 func (u *ui) start(ctx context.Context, gen int, dir string, port int) (*proxy, *upstream, error) {
-	up, e := connect(ctx, dir, u.store, net.DefaultResolver.LookupNetIP)
+	up, e := connect(ctx, dir, u.store, net.DefaultResolver.LookupNetIP, false)
 	if e != nil {
 		return nil, nil, e
 	}

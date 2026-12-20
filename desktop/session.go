@@ -88,6 +88,7 @@ func (u *ui) toggle() {
 				return
 			}
 			if err != nil {
+				markResume(u.root, false)
 				u.shutdown()
 				u.notice = err.Error()
 				u.render()
