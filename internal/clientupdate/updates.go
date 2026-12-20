@@ -34,6 +34,7 @@ type release struct {
 }
 
 var slug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
+var windowsTag = regexp.MustCompile(`^windows-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})-([1-9][0-9]{0,9})$`)
 var tagName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,127}$`)
 var assetName = regexp.MustCompile(`^MultiPassport-([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})(-pilot\.|-)([1-9][0-9]{0,9})-(macOS-arm64-(?:signed|preview)\.pkg|Android-arm64\.apk)$`)
 
@@ -44,6 +45,23 @@ type candidate struct {
 }
 
 func (best *candidate) consider(r release, channel string) {
+	if channel == "windows-preview" {
+		match := windowsTag.FindStringSubmatch(r.Tag)
+		if match == nil || r.Draft {
+			return
+		}
+		build, err := strconv.Atoi(match[2])
+		if err != nil || build > 2100000000 || build <= best.build {
+			return
+		}
+		for _, a := range r.Assets {
+			if a.Name == "MultiPassport.exe" && a.State == "uploaded" && a.Size > 0 {
+				*best = candidate{match[1], r.Tag, build, false}
+				return
+			}
+		}
+		return
+	}
 	if r.Draft || r.Prerelease && channel != "android-pilot" && channel != "macos-preview" || !tagName.MatchString(r.Tag) {
 		return
 	}
@@ -87,7 +105,7 @@ func check(ctx context.Context, client *http.Client, repo, channel string, insta
 	if repo == "" {
 		return Result{Message: "Проверка станет доступна в сборке с адресом GitHub Releases."}, nil
 	}
-	if !slug.MatchString(repo) || installed < 1 || (channel != "macos" && channel != "macos-preview" && channel != "android" && channel != "android-pilot") {
+	if !slug.MatchString(repo) || installed < 1 || (channel != "windows-preview" && channel != "macos" && channel != "macos-preview" && channel != "android" && channel != "android-pilot") {
 		return Result{}, errors.New("invalid update configuration")
 	}
 	var best candidate

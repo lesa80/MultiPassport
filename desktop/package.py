@@ -44,7 +44,7 @@ def notices(toolchain: Path) -> str:
     for line in go("version", "-m", str(EXE)).splitlines():
         if line.strip().startswith("dep\t"):
             _, name, version, *_ = line.split()
-            if name != "multipassport.local/v2":
+            if not name.startswith("multipassport.local/v2"):
                 modules[name] = version
     if "fyne.io/fyne/v2" not in modules:
         raise ValueError("Expected Fyne desktop executable")
@@ -63,6 +63,7 @@ def notices(toolchain: Path) -> str:
 
     add("Go runtime", Path(go("env", "GOROOT").strip()))
     add("LLVM-MinGW", toolchain)
+    texts.append((HERE / "WINTUN-LICENSE.txt").read_text(encoding="utf-8"))
     for name, version in sorted(modules.items()):
         add(name + " " + version, dirs[name], True)
     return "\n\n".join(texts)

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
+
 	"net/netip"
 	"net/url"
 	"time"
@@ -18,24 +18,28 @@ import (
 // Fields belong to the Fyne event loop. Workers publish results only for
 // the same generation, including after Stop, a server switch, or exit.
 type ui struct {
-	a           fyne.App
-	w           fyne.Window
-	tray        desktop.App
-	root        string
-	store       device.KeyStore
-	port        int
-	who         func(netip.AddrPort, netip.AddrPort) string
-	page        string
-	gen         int
-	cancel      context.CancelFunc
-	panelCancel context.CancelFunc
-	p           *proxy
-	active      *upstream
-	busy        bool
-	notice      string
+	cameraCancel context.CancelFunc
+	cameraBox    dialog.Dialog
+	checking     bool
+	a            fyne.App
+	w            fyne.Window
+	tray         desktop.App
+	root         string
+	store        device.KeyStore
+	port         int
+	who          func(netip.AddrPort, netip.AddrPort) string
+	page         string
+	gen          int
+	cancel       context.CancelFunc
+	panelCancel  context.CancelFunc
+	p            *proxy
+	active       *upstream
+	busy         bool
+	notice       string
 }
 
 func (u *ui) shutdown() {
+	u.stopCamera()
 	u.gen++
 	if u.panelCancel != nil {
 		u.panelCancel()
@@ -49,10 +53,11 @@ func (u *ui) shutdown() {
 	u.active = nil
 }
 func (u *ui) toggle() {
-	if u.busy {
+	if u.busy || u.cameraCancel != nil {
 		return
 	}
 	if u.cancel != nil {
+		markResume(u.root, false)
 		u.shutdown()
 		u.notice = ""
 		u.page = ""
@@ -74,11 +79,7 @@ func (u *ui) toggle() {
 	dir := device.SelectedDir(u.root)
 	port := u.port
 	go func() {
-		up, err := connect(ctx, dir, u.store)
-		var p *proxy
-		if err == nil && ctx.Err() == nil {
-			p, err = listen(ctx, dir, up, u.who, port)
-		}
+		p, up, err := u.start(ctx, gen, dir, port)
 		if ctx.Err() != nil {
 			return
 		}
@@ -92,72 +93,17 @@ func (u *ui) toggle() {
 				u.render()
 				return
 			}
+			u.notice = ""
+			markResume(u.root, up.s.Settings != nil && up.s.Settings.Resume)
 			u.active = up
 			u.p = p
-			u.port = int(p.addr.Port())
+			if p.addr.IsValid() {
+				u.port = int(p.addr.Port())
+			}
 			u.render()
 			go u.watch(gen, dir, p, up)
 		})
 	}()
-}
-
-func (u *ui) watch(gen int, dir string, p *proxy, up *upstream) {
-	start := time.Now().Unix()
-	last := time.Time{}
-	tick := time.NewTicker(10 * time.Second)
-	defer tick.Stop()
-	for {
-		if time.Since(last) >= 25*time.Second {
-			p.report(p.ctx, up, start, "connected")
-			last = time.Now()
-		}
-		select {
-		case <-p.ctx.Done():
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			p.report(ctx, up, start, "off")
-			cancel()
-			return
-		case <-tick.C:
-		}
-		ctx, cancel := context.WithTimeout(p.ctx, 9*time.Second)
-		s, err := up.c.Session(ctx)
-		cancel()
-		if p.ctx.Err() != nil {
-			return
-		}
-		if err == nil && s.Settings != nil && !s.Settings.Proxy {
-			err = errors.New("локальный прокси отключён сервером")
-		}
-		if err != nil {
-			p.current.Store(nil)
-			fyne.Do(func() {
-				if gen == u.gen {
-					u.shutdown()
-					u.page = ""
-					u.notice = "Связь потеряна. Проверьте сеть и подключитесь снова."
-					u.render()
-				}
-			})
-			return
-		}
-		if s.RulesRevision != up.s.RulesRevision || s.Revision != up.s.Revision || s.ExternalPanel != up.s.ExternalPanel {
-			next := &upstream{up.c, s}
-			p.current.Store(next)
-			up = next
-			fyne.Do(func() {
-				if gen == u.gen {
-					if u.panelCancel != nil {
-						u.panelCancel()
-						u.panelCancel = nil
-					}
-					u.active = next
-					if u.page != "add" {
-						u.render()
-					}
-				}
-			})
-		}
-	}
 }
 
 func (u *ui) pair(code string) {

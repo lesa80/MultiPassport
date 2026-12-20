@@ -6,7 +6,7 @@ param(
     [string]$SourceDirectory
 )
 $ErrorActionPreference = 'Stop'
-$Release = 'windows-v2.3.0-1'
+$Release = 'windows-v2.3.0-2'
 $Base = "https://github.com/lesa80/MultiPassport/releases/download/$Release"
 $Hashes = [ordered]@{
     'MultiPassport.exe' = '@EXE@'
@@ -48,7 +48,8 @@ try {
     $Link = Join-Path $Menu 'MultiPassport Preview.lnk'
     $Shell = New-Object -ComObject WScript.Shell
     $Shortcut = $Shell.CreateShortcut($Link)
-    if ((Test-Path -LiteralPath $Link) -and $Shortcut.TargetPath -ne $Exe) {
+    $Previous = Join-Path $Root 'windows-v2.3.0-1\MultiPassport.exe'
+    if ((Test-Path -LiteralPath $Link) -and $Shortcut.TargetPath -ne $Exe -and $Shortcut.TargetPath -ne $Previous) {
         throw "Existing shortcut points elsewhere. Check $Link"
     }
     if (Test-Path -LiteralPath $Target) {
@@ -72,6 +73,8 @@ try {
         }
     }
     $Shortcut.TargetPath = $Exe
+    $Shortcut.Arguments = ''
+    $Shortcut.IconLocation = "$Exe,0"
     $Shortcut.WorkingDirectory = $Target
     $Shortcut.Save()
     Write-Host "Installed: $Exe"

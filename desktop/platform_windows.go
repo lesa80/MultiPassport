@@ -1,9 +1,8 @@
 package main
 
 import (
-	"encoding/binary"
 	"errors"
-	"math/bits"
+
 	"net/netip"
 	"path/filepath"
 	"runtime"
@@ -42,44 +41,49 @@ func (vault) Unseal(data []byte) ([]byte, error) { return protect(data, true) }
 
 var tcpTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
-// Match the established client half of the exact IPv4 loopback tuple.
-// MIB_TCPTABLE_OWNER_PID has a count followed by 24-byte rows.
-func socketPID(from, to netip.AddrPort) uint32 {
-	from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
-	to = netip.AddrPortFrom(to.Addr().Unmap(), to.Port())
-	if !from.Addr().Is4() || from.Addr() != to.Addr() || !from.Addr().IsLoopback() {
-		return 0
+var udpTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedUdpTable")
+
+func flowPID(from, to netip.AddrPort, udp bool) uint32 {
+	family := uintptr(windows.AF_INET)
+	if from.Addr().Is6() {
+		family = windows.AF_INET6
+	}
+	proc, class := tcpTable, uintptr(5)
+	if udp {
+		proc, class = udpTable, 1
 	}
 	size := uint32(16384)
-	for tries := 0; tries < 4 && size >= 4 && size <= 16<<20; tries++ {
-		b := make([]byte, size)
-		const tableOwnerPIDAll = 5
-		rc, _, _ := tcpTable.Call(uintptr(unsafe.Pointer(&b[0])), uintptr(unsafe.Pointer(&size)), 0, windows.AF_INET, tableOwnerPIDAll, 0)
+	for i := 0; i < 4 && size >= 4 && size <= 16<<20; i++ {
+		buf := make([]byte, size)
+		rc, _, _ := proc.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, family, class, 0)
 		if rc == uintptr(windows.ERROR_INSUFFICIENT_BUFFER) {
 			continue
 		}
 		if rc != 0 {
 			return 0
 		}
-		n := int(binary.LittleEndian.Uint32(b))
-		if n > (len(b)-4)/24 {
-			return 0
-		}
-		for i := 0; i < n; i++ {
-			r := b[4+i*24:]
-			field := binary.LittleEndian.Uint32
-			if field(r) == 5 && netip.AddrFrom4([4]byte(r[4:8])) == from.Addr() && bits.ReverseBytes16(uint16(field(r[8:]))) == from.Port() &&
-				netip.AddrFrom4([4]byte(r[12:16])) == to.Addr() && bits.ReverseBytes16(uint16(field(r[16:]))) == to.Port() {
-				return field(r[20:])
-			}
-		}
-		break
+		return tablePID(buf, from, to, udp)
 	}
 	return 0
 }
-
+func tunnelOwner(udp bool) func(string, string) device.Process {
+	return func(src, dst string) device.Process {
+		a, ea := netip.ParseAddrPort(src)
+		b, eb := netip.ParseAddrPort(dst)
+		if ea != nil || eb != nil {
+			return device.Process{}
+		}
+		return device.Process{Name: processName(a, b, udp)}
+	}
+}
 func owner(from, to netip.AddrPort) string {
-	pid := socketPID(from, to)
+	if !from.Addr().IsLoopback() || from.Addr() != to.Addr() {
+		return ""
+	}
+	return processName(from, to, false)
+}
+func processName(from, to netip.AddrPort, udp bool) string {
+	pid := flowPID(from, to, udp)
 	if pid == 0 {
 		return ""
 	}
@@ -103,7 +107,7 @@ func owner(from, to netip.AddrPort) string {
 	}
 	path := make([]uint16, 32768)
 	l := uint32(len(path))
-	if windows.QueryFullProcessImageName(h, 0, &path[0], &l) != nil || socketPID(from, to) != pid {
+	if windows.QueryFullProcessImageName(h, 0, &path[0], &l) != nil || flowPID(from, to, udp) != pid {
 		return ""
 	}
 	name := filepath.Base(windows.UTF16ToString(path[:l]))

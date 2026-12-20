@@ -1,4 +1,4 @@
-// Package packet converts raw IP flows to MultiPassport streams on macOS and Android.
+// Package packet converts raw IP flows to MultiPassport streams on macOS, Android and Windows.
 package packet
 
 import (
@@ -18,10 +18,12 @@ import (
 )
 
 type Handler struct {
-	probe probeState
-	Flows device.GroupFlows
-	Peer  netip.Addr
-	UDP   string
+	// Windows scoped mode forwards non-matching names to the physical DNS.
+	OtherDNS func([]byte) ([]byte, error)
+	probe    probeState
+	Flows    device.GroupFlows
+	Peer     netip.Addr
+	UDP      string
 	// Android can change the UDP policy without dropping the TCP stack.
 	UDPSession        func() (context.Context, device.Session)
 	Names             *Names
@@ -51,6 +53,8 @@ func (h *Handler) Answer(data []byte) ([]byte, error) {
 				out.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: question.Name, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}, Body: &dnsmessage.AResource{A: netip.MustParseAddr(ProbeAddress).As4()}}}
 			}
 		}
+	} else if !reserved(name) && !h.Names.Full && h.OtherDNS != nil && !h.Names.Matches(name) && question.Class == dnsmessage.ClassINET {
+		return h.OtherDNS(data)
 	} else if !h.Names.Allowed(name) || question.Class != dnsmessage.ClassINET {
 		out.RCode = dnsmessage.RCodeRefused
 	} else if question.Type == dnsmessage.TypeA && h.Client.DNSCache != nil && h.Client.DNSCache.NoA(name, h.Names.Policy(), h.Dir) {

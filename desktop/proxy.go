@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
+
 	"io"
 	"net"
 	"net/http"
@@ -18,18 +18,29 @@ type upstream struct {
 	s device.Session
 }
 
-func connect(ctx context.Context, dir string, v device.KeyStore) (*upstream, error) {
-	c, s, err := device.ConnectSealed(ctx, dir, "", v, net.DefaultResolver.LookupNetIP, func(c *device.Client) error { c.Mode = "proxy"; return nil })
+func connect(ctx context.Context, dir string, v device.KeyStore, lookup func(context.Context, string, string) ([]netip.Addr, error)) (*upstream, error) {
+	c, s, err := device.ConnectSealed(ctx, dir, "", v, lookup, func(c *device.Client) error {
+		c.Mode = "proxy"
+		if prepareClient != nil {
+			return prepareClient(c)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if s.Settings != nil && !s.Settings.Proxy {
-		return nil, errors.New("локальный прокси выключен в настройках устройства на сервере")
+	m, e := plan(s)
+	if e != nil {
+		return nil, e
 	}
+	c.Mode = m.scope
 	return &upstream{c, s}, nil
 }
 
 type proxy struct {
+	tun     *tunnel
+	mode    mode
+	dir     string
 	ctx     context.Context
 	addr    netip.AddrPort
 	current atomic.Pointer[upstream]
@@ -43,7 +54,7 @@ func listen(ctx context.Context, dir string, u *upstream, who func(netip.AddrPor
 	if err != nil {
 		return nil, err
 	}
-	p := &proxy{ctx: ctx, addr: ln.Addr().(*net.TCPAddr).AddrPort(), owner: who, slots: make(chan struct{}, 64)}
+	p := &proxy{ctx: ctx, dir: dir, addr: ln.Addr().(*net.TCPAddr).AddrPort(), owner: who, slots: make(chan struct{}, 64)}
 	p.flows.Dir = dir
 	p.current.Store(u)
 	srv := &http.Server{Handler: p, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096, BaseContext: func(net.Listener) context.Context { return ctx }}
@@ -102,10 +113,4 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	device.Relay(local, rw.Reader, f.Remote)
-}
-
-func (p *proxy) report(ctx context.Context, u *upstream, started int64, state string) {
-	req, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	_, _ = u.c.Report(req, device.Runtime{Scope: "proxy", Build: "Windows Preview 1", State: state, Remote: device.ExternalEndpoint(u.c.Endpoint), ProxyPort: p.addr.Port(), Started: started})
 }

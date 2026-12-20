@@ -45,7 +45,7 @@ flowchart LR
 
 ## Клиенты
 
-[Windows x64 · Preview 1](desktop/README.md) — экспериментальный клиент на Fyne. Поддерживает локальный прокси для HTTPS. Доступны установщик PowerShell и переносной EXE. Системный TUN пока недоступен.
+[Windows x64 · Preview 2](desktop/README.md) поддерживает системный TUN, режим по правилам, локальный HTTPS-прокси и привязку по QR-коду с камеры или из файла. Доступны установщик PowerShell и переносной EXE.
 
 ![Иллюстрации окон подключения macOS и Android](docs/images/clients.png)
 

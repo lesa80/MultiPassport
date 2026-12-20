@@ -1,7 +1,7 @@
 name: Windows Preview
 on:
   pull_request:
-    paths: ['desktop/**', 'internal/**', '.github/workflows/windows-preview.yml']
+    paths: ['desktop/**', 'internal/**', 'macclient/capture/packet/**', '.github/workflows/windows-preview.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,21 +22,39 @@ jobs:
           go-version: '1.27.x'
           cache: false
       - run: go run ./cmd/icons
-      - run: go test -tags ci -count=1 -v .
+      - run: python wintun.py
+      - name: Build native client and verify executable startup
+        run: |
+          windres app.rc -O coff -o resources_windows_amd64.syso
+          if ($LASTEXITCODE) { throw 'Windows resources' }
+          go build -tags wintun -trimpath -buildvcs=false -ldflags="-extldflags=-static -H=windowsgui -s -w" -o MultiPassport.exe .
+          if ($LASTEXITCODE) { throw 'Native build' }
+          $process = Start-Process -FilePath .\MultiPassport.exe -ArgumentList '--version' -Wait -PassThru
+          if ($process.ExitCode) { throw "Native executable failed: $($process.ExitCode)" }
+        env:
+          CGO_ENABLED: '1'
+      - name: Test Windows sockets, DPAPI and ephemeral scoped tunnel
+        run: go test -tags ci,wintun -timeout 120s -count=1 -v .
         env:
           CGO_ENABLED: '0'
+          MP_WINDOWS_TUN_TEST: '1'
       - name: Exercise per-user installer with offline fixtures
         run: |
           $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'Offline preview')
           $env:LOCALAPPDATA = Join-Path $dir.FullName 'Local test'
           Set-Location $dir.FullName
-          foreach ($file in 'MultiPassport.exe','README.txt','NOTICES.txt') {
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'desktop\MultiPassport.exe') .
+          foreach ($file in 'README.txt','NOTICES.txt') {
               Set-Content -LiteralPath $file -Value 'fixture' -Encoding ASCII
           }
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'desktop'
           python -c "from package import make_installer, Path; make_installer(Path.cwd())"
           if ($LASTEXITCODE) { throw 'Could not generate installer' }
-          $exe = Join-Path $env:LOCALAPPDATA 'Programs\MultiPassport\windows-v2.3.0-1\MultiPassport.exe'
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\MultiPassport\windows-v2.3.0-2\MultiPassport.exe'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'MultiPassport Preview.lnk'
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          $shortcut.TargetPath = Join-Path $env:LOCALAPPDATA 'Programs\MultiPassport\windows-v2.3.0-1\MultiPassport.exe'
+          $shortcut.Save()
           .\Install-MultiPassport.ps1 -SourceDirectory . -CheckOnly
           if (Test-Path -LiteralPath $exe) { throw 'CheckOnly installed files' }
           .\Install-MultiPassport.ps1 -SourceDirectory .
