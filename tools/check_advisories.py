@@ -24,7 +24,7 @@ def packages(root: Path) -> list[Coordinate]:
             if not data.get("resolved", "").startswith("https://registry.npmjs.org/"):
                 raise ValueError("Review non-registry dependency")
             result.add(("npm", name.split("node_modules/")[-1], data["version"]))
-    for module in ("go.mod", "macclient/capture/go.mod", "android/mobile/go.mod"):
+    for module in ("go.mod", "macclient/capture/go.mod", "android/mobile/go.mod", "desktop/go.mod"):
         for line in (root / module).read_text().splitlines():
             match = re.fullmatch(r"(?:require\s+)?(\S+)\s+v(\d\S*)", line.split("//")[0].strip())
             if match and not match[1].startswith("multipassport.local/"):

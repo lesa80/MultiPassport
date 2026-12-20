@@ -2,3 +2,5 @@ client.ico
 resources_windows_amd64.syso
 *.exe
 client.png
+wintun.dll
+WINTUN-LICENSE.txt

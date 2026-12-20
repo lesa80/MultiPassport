@@ -15,6 +15,9 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 func TestReleaseSelection(t *testing.T) {
 	const releases = `[
+        {"tag_name":"windows-v2.3.0-2","prerelease":true,"assets":[{"name":"MultiPassport.exe","state":"uploaded","size":200}]},
+        {"tag_name":"windows-v2.3.0-8","assets":[{"name":"MultiPassport.exe","state":"starter","size":0}]},
+        {"tag_name":"windows-v2.3.0-9","draft":true,"assets":[{"name":"MultiPassport.exe","state":"uploaded","size":200}]},
         {"tag_name":"macos-v2.3.0-36","prerelease":true,"assets":[{"name":"MultiPassport-2.3.0-36-macOS-arm64-preview.pkg","state":"uploaded","size":200}]},
         {"tag_name":"server-only","assets":[{"name":"server.tar.gz","state":"uploaded","size":128}]},
         {"tag_name":"draft","draft":true,"assets":[{"name":"MultiPassport-2.4.0-92-Android-arm64.apk","state":"uploaded","size":12}]},
@@ -32,6 +35,8 @@ func TestReleaseSelection(t *testing.T) {
 		installed    int
 		message, tag string
 	}{
+		{"windows-preview", 1, "сборка 2", "windows-v2.3.0-2"},
+		{"windows-preview", 2, "последняя", ""},
 		{"macos-preview", 34, "сборка 36", "macos-v2.3.0-36"},
 		{"macos-preview", 36, "последняя", ""},
 		{"macos", 33, "сборка 34", "client-2.3.0"},

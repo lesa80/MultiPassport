@@ -12,11 +12,21 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		println("MultiPassport 2.3.0 Preview 2")
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--tun-worker" {
+		if worker(os.Args[2:]) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	a := app.NewWithID("local.multipassport.windows.preview")
 
 	appearance(a)
 	w := a.NewWindow("MultiPassport")
-	w.Resize(fyne.NewSize(410, 515))
+	w.Resize(fyne.NewSize(418, 572))
 	base, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
 	if err == nil {
 		base = filepath.Join(base, "MultiPassport", "Preview")
@@ -40,9 +50,15 @@ func main() {
 		tray.SetSystemTrayIcon(a.Icon())
 		tray.SetSystemTrayWindow(w)
 		u.tray = tray
-		w.SetCloseIntercept(w.Hide)
+		w.SetCloseIntercept(func() {
+			if u.cameraBox != nil {
+				u.cameraBox.Hide()
+			}
+			w.Hide()
+		})
 	}
 	u.render()
+	u.restore()
 	w.ShowAndRun()
 	u.shutdown()
 }

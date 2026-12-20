@@ -8,7 +8,7 @@ class AdvisoryChecks(unittest.TestCase):
         entries = packages(ROOT)
         self.assertEqual(len(entries), len(set(entries)))
         self.assertFalse(any("multipassport.local" in name for _, name, _ in entries))
-        self.assertTrue({"toolchain", "stdlib", "react", "golang.org/x/mobile"} <=
+        self.assertTrue({"toolchain", "stdlib", "react", "golang.org/x/mobile", "fyne.io/fyne/v2"} <=
                         {name for _, name, _ in entries})
 
     def test_results(self):

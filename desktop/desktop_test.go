@@ -231,6 +231,10 @@ func TestScreens(t *testing.T) {
 	u.active = &upstream{s: profile()}
 	u.p = &proxy{addr: netip.MustParseAddrPort("127.0.0.1:51821")}
 	snap("connected")
+	u.p.tun = &tunnel{}
+	u.p.mode.scope = "full"
+	u.p.addr = netip.AddrPort{}
+	snap("full")
 	u.page = "queue"
 	snap("queue")
 	u.page = "servers"

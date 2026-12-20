@@ -48,7 +48,7 @@ For DEB installations from rc.2, use `multipassport update --check` or **Нас�
 
 ## Client installers
 
-[Windows x64 · Preview 1](desktop/README.md) includes a PowerShell installer and a portable Fyne client for applications using a local HTTP CONNECT proxy. System-wide TUN is still pending.
+[Windows x64 · Preview 2](desktop/README.md) includes a PowerShell installer, camera and image QR pairing, full and scoped Wintun modes, and an optional local HTTP CONNECT proxy.
 
 [macOS 15+ · Apple Silicon · Preview 38](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-38) · [Android 10+ · ARM64 · APK 18](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-18)
 

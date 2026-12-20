@@ -63,6 +63,12 @@ func (u *ui) render() {
 	if u.p != nil {
 		action = "Отключиться"
 		status = "Прокси подключён"
+		if u.p.tun != nil {
+			status = "VPN подключён"
+		}
+		if u.active == nil {
+			status = "Переподключение…"
+		}
 	} else if u.cancel != nil {
 		action = "Отменить"
 		status = "Подключение…"
@@ -78,7 +84,9 @@ func (u *ui) render() {
 		quit := fyne.NewMenuItem("Выйти", func() { u.shutdown(); u.a.Quit() })
 		quit.IsQuit = true
 		quit.Disabled = u.busy
-		u.tray.SetSystemTrayMenu(fyne.NewMenu("MultiPassport", fyne.NewMenuItem("Открыть MultiPassport", open), toggle, quit))
+		panelItem := fyne.NewMenuItem("Веб-панель", func() { open(); u.openPanel() })
+		panelItem.Disabled = u.active == nil
+		u.tray.SetSystemTrayMenu(fyne.NewMenu("MultiPassport", fyne.NewMenuItem("Открыть MultiPassport", open), toggle, panelItem, fyne.NewMenuItem("Проверить обновления", u.updates), quit))
 	}
 	goPage := func(p string) func() { return func() { u.notice = ""; u.page = p; u.render() } }
 	var body fyne.CanvasObject
@@ -100,7 +108,7 @@ func (u *ui) render() {
 			choose := line(r.Name, ico, func() {
 				if !r.Selected {
 					if u.cancel != nil {
-						dialog.ShowInformation("Серверы", "Сначала отключите текущий прокси.", u.w)
+						dialog.ShowInformation("Серверы", "Сначала отключитесь от текущего сервера.", u.w)
 						return
 					}
 					if err := device.SelectServer(u.root, r.ID); err != nil {
@@ -112,7 +120,7 @@ func (u *ui) render() {
 			})
 			remove := btn("", theme.DeleteIcon(), func() {
 				if u.cancel != nil {
-					dialog.ShowInformation("Серверы", "Перед удалением отключите прокси.", u.w)
+					dialog.ShowInformation("Серверы", "Сначала отключитесь от сервера.", u.w)
 					return
 				}
 				d := dialog.NewConfirm("Удалить сервер?", "Для новой привязки потребуется приглашение.", func(ok bool) {
@@ -129,12 +137,18 @@ func (u *ui) render() {
 				d.SetDismissText("Отмена")
 				d.Show()
 			})
-			list.Add(container.NewBorder(nil, nil, nil, remove, choose))
+			addr := r.Address
+			if r.Selected && u.active != nil {
+				addr = "Подключено · " + u.active.c.Endpoint
+			}
+			detail := widget.NewLabel(addr)
+			detail.Wrapping = fyne.TextWrapWord
+			list.Add(container.NewVBox(container.NewBorder(nil, nil, nil, remove, choose), detail))
 		}
 		if u.cancel == nil {
 			list.Add(btn("Добавить сервер", theme.ContentAddIcon(), goPage("add")))
 		} else {
-			list.Add(note("Отключите прокси, чтобы сменить сервер или добавить новый."))
+			list.Add(note("Отключитесь, чтобы сменить сервер или добавить новый."))
 		}
 		body = container.NewBorder(header("Серверы"), nil, nil, nil, container.NewVScroll(list))
 	case u.page == "queue" && u.active != nil:
@@ -145,24 +159,35 @@ func (u *ui) render() {
 			content.Add(note(u.notice))
 		}
 		content.Add(line(name, theme.StorageIcon(), goPage("servers")))
-		if u.p != nil {
+		if u.active != nil && u.p != nil {
 			content.Add(line("Подключения", theme.ListIcon(), goPage("queue")))
-			addr := u.p.addr.String()
-			copyAddr := btn(addr, theme.ContentCopyIcon(), func() {
-				u.a.Clipboard().SetContent(addr)
-				dialog.ShowInformation("Адрес скопирован", "Укажите этот HTTP-прокси в приложении для HTTPS-соединений.", u.w)
-			})
-			content.Add(copyAddr)
-			content.Add(note("Только для приложений с этим прокси."))
-		} else {
-			content.Add(note("Локальный HTTPS-прокси. Системный VPN и DNS не изменяются."))
+			if u.p.tun != nil {
+				mode := "Полный режим"
+				if u.p.mode.scope == "scoped" {
+					mode = "По правилам"
+				}
+				content.Add(note(mode + " · TUN и DNS проверены"))
+			}
+			if u.p.addr.IsValid() {
+				addr := u.p.addr.String()
+				copyAddr := btn(addr, theme.ContentCopyIcon(), func() {
+					u.a.Clipboard().SetContent(addr)
+					dialog.ShowInformation("Адрес скопирован", "Укажите этот HTTP-прокси в приложении для HTTPS-соединений.", u.w)
+				})
+				content.Add(copyAddr)
+				if u.p.tun == nil {
+					content.Add(note("Только для приложений с этим прокси."))
+				}
+			}
+		} else if u.cancel == nil {
+			content.Add(note("Режим подключения задаётся на сервере."))
 		}
 		panel := btn("Веб-панель", theme.NavigateNextIcon(), u.openPanel)
-		if u.p == nil {
+		if u.active == nil {
 			panel.Disable()
 		}
-		version := widget.NewLabel("2.3.0 · Preview 1")
-		version.Importance = widget.MediumImportance
+		version := btn("2.3.0 · Preview 2", theme.ViewRefreshIcon(), u.updates)
+
 		body = container.NewBorder(nil, container.NewHBox(panel, layout.NewSpacer(), version), nil, nil, container.NewVScroll(content))
 	}
 	u.w.SetContent(container.NewPadded(body))
@@ -205,7 +230,7 @@ func (u *ui) add(back bool) fyne.CanvasObject {
 	icon.SetMinSize(fyne.NewSize(70, 70))
 	icon.FillMode = canvas.ImageFillContain
 	paste := btn("", theme.ContentPasteIcon(), func() { entry.SetText(strings.TrimSpace(u.a.Clipboard().Content())) })
-	list := container.NewVBox(container.NewGridWrap(fyne.NewSize(1, 26), canvas.NewRectangle(color.Transparent)), container.NewCenter(icon), title("Добавьте сервер"), note("Попросите администратора прислать QR-код или код приглашения."), file, note("или"), container.NewBorder(nil, nil, nil, paste, entry), ok)
+	list := container.NewVBox(container.NewGridWrap(fyne.NewSize(1, 26), canvas.NewRectangle(color.Transparent)), container.NewCenter(icon), title("Добавьте сервер"), note("Попросите администратора прислать QR-код или код приглашения."), widget.NewButtonWithIcon("Сканировать QR-код", theme.MediaPhotoIcon(), u.scan), file, note("или"), container.NewBorder(nil, nil, nil, paste, entry), ok)
 	if back {
 		list.Add(btn("К списку серверов", theme.NavigateBackIcon(), func() { u.page = "servers"; u.render() }))
 	}
@@ -225,6 +250,10 @@ func decode(r io.Reader) (string, error) {
 	if e != nil {
 		return "", bad
 	}
+	return decodeFrame(im)
+}
+func decodeFrame(im image.Image) (string, error) {
+	bad := errors.New("В кадре нет действующего формата QR-кода MultiPassport")
 	bm, e := gozxing.NewBinaryBitmapFromImage(im)
 	if e != nil {
 		return "", bad
