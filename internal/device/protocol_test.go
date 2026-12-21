@@ -3,6 +3,8 @@ package device
 import (
 	"bufio"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -82,6 +84,9 @@ func TestMTLS(t *testing.T) {
 			return
 		}
 		if r.Method == "GET" {
+			if r.UserAgent() == "MultiPassport/"+Version+" check" {
+				w.Header().Set(ServerInfoHeader, base64.RawURLEncoding.EncodeToString([]byte("{\"name\":\"Changed\"}")))
+			}
 			io.WriteString(w, `{"revision":"r1","targets":[{"address":"example.org:443"}]}`)
 			return
 		}
@@ -150,6 +155,59 @@ func TestMTLS(t *testing.T) {
 	})}
 	go srv.Serve(ln)
 	defer srv.Close()
+	t.Run("path probes are authenticated and read-only", func(t *testing.T) {
+		dir := t.TempDir()
+		const local, remote = "192.168.1.10:8080", "203.0.113.11:9999"
+		info, _ := json.Marshal(ServerInfo{Name: "Primary", Addresses: []string{local, remote}})
+		mustRead := func(path string) []byte {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
+		}
+		files := map[string][]byte{"endpoint": []byte(remote), "server.json": info, "identity.pem": mustRead(b), "server.crt": mustRead(a + ".crt")}
+		for path, data := range files {
+			if err := os.WriteFile(filepath.Join(dir, path), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wrongKey := conf(x, a, false)
+		block, err := aes.NewCipher(make([]byte, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gcm, err := cipher.NewGCM(block)
+		if err != nil {
+			t.Fatal(err)
+		}
+		vault := testVault{gcm}
+		sealed, err := vault.Seal(files["identity.pem"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, "identity.sealed"), sealed, 0600); err != nil {
+			t.Fatal(err)
+		}
+		files["identity.sealed"] = sealed
+		for _, store := range []KeyStore{nil, vault} {
+			answers := ProbePaths(context.Background(), dir, store, nil, func(c *Client) error {
+				if c.Endpoint == remote {
+					c.TLS = wrongKey
+				}
+				c.Endpoint = ln.Addr().String()
+				return nil
+			})["original"]
+			if len(answers) != 2 || !answers[local] || answers[remote] {
+				t.Fatal(answers)
+			}
+		}
+		for path, data := range files {
+			if string(mustRead(filepath.Join(dir, path))) != string(data) {
+				t.Fatal("probe changed " + path)
+			}
+		}
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for _, other := range []*tls.Config{conf(x, a, false), conf(b, x, false)} {

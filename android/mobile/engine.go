@@ -115,14 +115,14 @@ func (e *Engine) Snapshot() string {
 	}
 	s := e.names.Policy()
 	data, _ := json.Marshal(struct {
-		ServerName, Device, Revision, RulesRevision string
-		Groups                                      []device.Group
-		Outside                                     []device.OutsideGroup
-		DefaultQueue, QueueGroups                   []string
-		QueueOnly                                   bool
-		Settings                                    *device.ClientSettings
-		Remote, Panel                               bool
-	}{device.ServerLabel(e.dir), s.Device, s.Revision, s.RulesRevision, s.Groups, s.Outside, s.DefaultQueue, s.QueueGroups, s.QueueOnly, s.Settings, device.ExternalEndpoint(e.client.Endpoint), !device.ExternalEndpoint(e.client.Endpoint) || s.ExternalPanel})
+		Endpoint, ServerName, Device, Revision, RulesRevision string
+		Groups                                                []device.Group
+		Outside                                               []device.OutsideGroup
+		DefaultQueue, QueueGroups                             []string
+		QueueOnly                                             bool
+		Settings                                              *device.ClientSettings
+		Remote, Panel                                         bool
+	}{e.client.Endpoint, device.ServerLabel(e.dir), s.Device, s.Revision, s.RulesRevision, s.Groups, s.Outside, s.DefaultQueue, s.QueueGroups, s.QueueOnly, s.Settings, device.ExternalEndpoint(e.client.Endpoint), !device.ExternalEndpoint(e.client.Endpoint) || s.ExternalPanel})
 	return string(data)
 }
 
@@ -242,6 +242,11 @@ func (e *Engine) Poll() error {
 	old := e.names.Policy()
 	if old.Revision != s.Revision {
 		return errors.New("Привязка устройства изменилась")
+	}
+	if old.RulesRevision != s.RulesRevision {
+		if err := checkRoutes(ctx, e.platform, s); err != nil {
+			return err
+		}
 	}
 	e.replacePolicy(s)
 	e.panelMu.Lock()

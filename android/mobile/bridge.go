@@ -21,6 +21,7 @@ type Platform interface {
 	Bind(fd int, kind string) bool
 	Lookup(host, kind string) string
 	InterfaceName(kind string) string
+	DnsServers(kind string) string
 	IsSelf(ip string) bool
 	Owner(protocol int, src, dst string) string
 }

@@ -90,6 +90,7 @@ class AndroidPlatform(
     private val context: Context,
     private val owners: OwnerCounters = OwnerCounters(),
     @Volatile private var links: List<Physical> = emptyList(),
+    private val catalogOnly: Boolean = false,
 ) : Platform {
     private val cm = context.connectivity
 
@@ -115,11 +116,21 @@ class AndroidPlatform(
 
     override fun interfaceName(kind: String) = link(kind)?.name.orEmpty()
 
+    override fun dnsServers(kind: String): String {
+        val network = link(kind)?.network ?: return ""
+        return cm.getLinkProperties(network)?.dnsServers
+            ?.mapNotNull { it.hostAddress }?.joinToString(" ").orEmpty()
+    }
+
     override fun bind(fd: Long, kind: String) =
         runCatching {
                 val network = link(kind)?.network ?: return false
-                val vpn = context as? VpnService ?: return false
-                if (!vpn.protect(fd.toInt())) return false
+                // Catalog checks also run before the VPN service starts.
+                // Always bind to a specific non-VPN network.
+                if (!catalogOnly) {
+                    val vpn = context as? VpnService ?: return false
+                    if (!vpn.protect(fd.toInt())) return false
+                }
                 ParcelFileDescriptor.fromFd(fd.toInt()).use {
                     network.bindSocket(it.fileDescriptor)
                 }

@@ -18,24 +18,26 @@ import (
 // Fields belong to the Fyne event loop. Workers publish results only for
 // the same generation, including after Stop, a server switch, or exit.
 type ui struct {
-	cameraCancel context.CancelFunc
-	cameraBox    dialog.Dialog
-	checking     bool
-	a            fyne.App
-	w            fyne.Window
-	tray         desktop.App
-	root         string
-	store        device.KeyStore
-	port         int
-	who          func(netip.AddrPort, netip.AddrPort) string
-	page         string
-	gen          int
-	cancel       context.CancelFunc
-	panelCancel  context.CancelFunc
-	p            *proxy
-	active       *upstream
-	busy         bool
-	notice       string
+	pathCancel     context.CancelFunc
+	pathGeneration int
+	cameraCancel   context.CancelFunc
+	cameraBox      dialog.Dialog
+	checking       bool
+	a              fyne.App
+	w              fyne.Window
+	tray           desktop.App
+	root           string
+	store          device.KeyStore
+	port           int
+	who            func(netip.AddrPort, netip.AddrPort) string
+	page           string
+	gen            int
+	cancel         context.CancelFunc
+	panelCancel    context.CancelFunc
+	p              *proxy
+	active         *upstream
+	busy           bool
+	notice         string
 }
 
 func (u *ui) shutdown() {

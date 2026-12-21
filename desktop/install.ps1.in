@@ -6,7 +6,7 @@ param(
     [string]$SourceDirectory
 )
 $ErrorActionPreference = 'Stop'
-$Release = 'windows-v2.3.0-5'
+$Release = 'windows-v2.3.0-6'
 $Base = "https://github.com/lesa80/MultiPassport/releases/download/$Release"
 $Hashes = [ordered]@{
     'MultiPassport.exe' = '@EXE@'

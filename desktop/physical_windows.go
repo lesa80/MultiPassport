@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/sys/windows"
 	ip "golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
@@ -96,17 +97,82 @@ func configureWindows(c *device.Client) error {
 	return nil
 }
 
-func physicalDNS(ctx context.Context, nic *ip.MibIfRow2, proto string) (net.Conn, error) {
+func physicalServers(nic *ip.MibIfRow2) ([]netip.Addr, error) {
 	servers, err := nic.InterfaceLUID.DNS()
+	if err != nil {
+		return nil, err
+	}
+	var result []netip.Addr
+	for _, addr := range servers {
+		addr = addr.Unmap()
+		if addr.Is4() && addr.IsGlobalUnicast() && !netip.MustParsePrefix("198.18.0.0/15").Contains(addr) {
+			result = append(result, addr)
+		}
+	}
+	return result, nil
+}
+
+func checkWindowsRoutes(ctx context.Context, s device.Session) error {
+	for _, kind := range []string{"auto", "wifi", "ethernet"} {
+		ips, dns := s.LocalDestinations(kind)
+		if len(ips) == 0 && !dns {
+			continue
+		}
+		// A LAN adapter can reach a local subnet without a default route.
+		// Only DNS needs the adapter chosen for general name resolution.
+		primary, primaryErr := physical(netip.IPv4Unspecified(), kind)
+		if primaryErr != nil && kind != "auto" {
+			present := false
+			for ip := range ips {
+				if _, err := physical(ip, kind); err == nil {
+					present = true
+					break
+				}
+			}
+			if !present {
+				continue
+			}
+		}
+		err := device.VerifyRoutes(ips, false, nil, func(addr netip.Addr) error {
+			nic, err := physical(addr, kind)
+			if err != nil {
+				return err
+			}
+			network := "udp4"
+			if addr.Is6() {
+				network = "udp6"
+			}
+			dialer := net.Dialer{Control: bindTo(nic.InterfaceIndex)}
+			c, err := dialer.DialContext(ctx, network, netip.AddrPortFrom(addr, 53).String())
+			if err == nil {
+				c.Close()
+			}
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("Прямые маршруты: %w", err)
+		}
+		if dns {
+			if primaryErr != nil {
+				return fmt.Errorf("Прямые маршруты DNS: %w", primaryErr)
+			}
+			c, err := physicalDNS(ctx, primary, "udp")
+			if err != nil {
+				return fmt.Errorf("Прямые маршруты DNS (%s): %w", primary.Alias(), err)
+			}
+			c.Close()
+		}
+	}
+	return nil
+}
+
+func physicalDNS(ctx context.Context, nic *ip.MibIfRow2, proto string) (net.Conn, error) {
+	servers, err := physicalServers(nic)
 	if err != nil {
 		return nil, err
 	}
 	d := net.Dialer{Timeout: 3 * time.Second, Control: bindTo(nic.InterfaceIndex)}
 	for _, addr := range servers {
-		addr = addr.Unmap()
-		if !addr.Is4() || !addr.IsGlobalUnicast() || netip.MustParsePrefix("198.18.0.0/15").Contains(addr) {
-			continue
-		}
 		conn, e := d.DialContext(ctx, proto+"4", net.JoinHostPort(addr.String(), "53"))
 		if e == nil {
 			return conn, nil
@@ -184,6 +250,7 @@ func localWindows(ctx context.Context, d device.Decision, private bool, kind str
 func init() {
 	serverLookup = resolveWindows
 	prepareClient = configureWindows
+	verifyDirect = checkWindowsRoutes
 	startAdapter = func(ctx context.Context, scope string, v6 bool) (io.ReadWriteCloser, error) {
 		return launchTunnel(ctx, scope, v6)
 	}

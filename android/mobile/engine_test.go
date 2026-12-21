@@ -98,6 +98,32 @@ type fakePlatform struct {
 	bound bool
 }
 
+func (f *fakePlatform) DnsServers(string) string { return "invalid 192.0.2.1" }
+func TestDirectRoutesUseBoundNetwork(t *testing.T) {
+	p := new(fakePlatform)
+	engine := NewEngine(t.TempDir(), p)
+	defer engine.Close()
+	if engine.CheckRoutes() == nil {
+		t.Fatal("checked before tunnel setup")
+	}
+	for _, tc := range []struct {
+		kind, address string
+		mustBind      bool
+	}{
+		{"auto", "192.0.2.23:443", true},
+		{"auto", "*.example.org:0", true},
+		{"wifi", "192.0.2.23:443", false},
+		{"", "example.org:443", false},
+	} {
+		p.bound = false
+		s := device.Session{Targets: []device.Target{{LocalInterface: tc.kind, Address: tc.address}}}
+		engine.names = packet.NewNames(s, true)
+		err := engine.CheckRoutes()
+		if p.bound != tc.mustBind || (err != nil) != tc.mustBind {
+			t.Fatal(tc, p.bound, err)
+		}
+	}
+}
 func (f *fakePlatform) Bind(int, string) bool { f.bound = true; return false }
 func (f *fakePlatform) InterfaceName(kind string) string {
 	if kind == "wifi" {

@@ -11,6 +11,25 @@ import (
 	"testing"
 )
 
+func TestPickerLegacyPaths(t *testing.T) {
+	dir := t.TempDir()
+	const addr = "192.168.1.10:8010"
+	for name, val := range map[string]string{"endpoint": addr, "servers": addr + "\n" + addr + "\n203.0.113.11:9999"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(val), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := savedPaths(dir); len(got) != 2 || got[0].External || !got[1].External {
+		t.Fatal(got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "servers"), []byte("127.0.0.1:8080"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := savedPaths(dir); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
 func TestCatalogSelectAndRefresh(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "device")
 	add := func(dir, addr string) []byte {
@@ -63,7 +82,10 @@ func TestCatalogSelectAndRefresh(t *testing.T) {
 			t.Fatal(err)
 		}
 		rows := SavedServers(root)
-		if len(rows) != 2 || !rows[1].Selected || rows[1].Name != name || rows[0].Selected {
+		if len(rows) != 2 || len(rows[0].Paths) != 1 || len(rows[1].Paths) != 2 ||
+			rows[1].Paths[0] != (ServerPath{Address: local}) ||
+			rows[1].Paths[1] != (ServerPath{Address: "203.0.113.11:9999", External: true}) ||
+			!rows[1].Selected || rows[1].Name != name || rows[0].Selected {
 			t.Fatal(rows)
 		}
 	}

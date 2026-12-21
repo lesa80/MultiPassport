@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 
 private struct Message: Decodable {
     var listen: String?
+    var server: String?
+    var external: Bool?
 }
 
 private func executable(_ name: String) -> URL {
@@ -32,8 +34,14 @@ func diagnostic(_ tool: String, _ arguments: [String], input: String? = nil) asy
     }.value
 }
 
+private struct ServerPath: Decodable, Equatable {
+    let address: String
+    let external: Bool
+}
+
 private struct SavedServer: Identifiable, Decodable, Equatable {
     let id, name, address: String
+    let paths: [ServerPath]
     let selected: Bool
 }
 
@@ -54,6 +62,8 @@ private struct SavedServer: Identifiable, Decodable, Equatable {
         }
     }
     @Published var address = ""
+    @Published private(set) var proxyEndpoint = ""
+    private(set) var proxyExternal = false
     @Published var status = "Отключён"
     @Published var issue = ""
     @Published var starting = false
@@ -263,6 +273,8 @@ private struct SavedServer: Identifiable, Decodable, Equatable {
                     guard version == generation else { return }
                     if let message = try? JSONDecoder().decode(Message.self,from: Data(line.utf8)) {
                         if let port = message.listen {
+                            proxyExternal = message.external == true
+                            proxyEndpoint = message.server ?? ""
                             address = port
                             status = "Прокси запущен"
                             starting = false
@@ -409,6 +421,53 @@ private struct ServerPicker: View {
     @ObservedObject var model: Model
     @ObservedObject var tun: TUNController
 
+    private final class PathStatus: ObservableObject {
+        @Published var checks: [String:[String:Bool]]?
+        @Published var refresh = UUID()
+    }
+    @StateObject private var probe = PathStatus()
+
+    private var active: String {
+        if tun.phase == .connected { return tun.activeEndpoint }
+        return tun.phase == .off && model.online ? model.proxyEndpoint : ""
+    }
+    private func paths(_ server: SavedServer) -> [ServerPath] {
+        var list = server.paths
+        if server.selected && !active.isEmpty && !list.contains(where: { $0.address == active }) {
+            list.append(ServerPath(address:active, external:tun.phase == .connected ? tun.remote : model.proxyExternal))
+        }
+        return list
+    }
+    private func card(_ server: SavedServer) -> some View {
+        VStack(alignment:.leading, spacing:8) {
+            HStack(spacing:8) {
+                Image(systemName:"server.rack").foregroundStyle(.secondary)
+                Text(server.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if server.selected {
+                    Label(active.isEmpty ? "Выбран" : "Подключено", systemImage:"checkmark")
+                        .foregroundStyle(Color.accentColor).font(.callout)
+                }
+            }
+            ForEach(paths(server), id: \.address) { path in
+                let current = server.selected && active == path.address
+                let result = probe.checks?[server.id]?[path.address]
+                let status = result.map { $0 ? "Доступен" : "Нет связи" } ?? (probe.checks == nil ? "Проверка…" : "Не проверен")
+                HStack(spacing:6) {
+                    Text(path.external ? "Внешний" : "Локальный").frame(width:78, alignment:.leading)
+                    Text(path.address).monospacedDigit().lineLimit(1).truncationMode(.middle).help(path.address)
+                    Spacer(minLength:4)
+                    if current {
+                        Label("Активен", systemImage:"checkmark.circle.fill").foregroundStyle(.green)
+                    } else { Text(status) }
+                }.font(.callout).foregroundStyle(.secondary)
+            }
+        }.padding(12).contentShape(Rectangle())
+         .background(server.selected ? Color.accentColor.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius:10))
+    }
+    private var checkID: [String] {
+        [probe.refresh.uuidString, active] + model.servers.flatMap { [$0.id] + $0.paths.map(\.address) }
+    }
     var body: some View {
         if model.adding || !model.registered {
             PairView(model:model, tun:tun)
@@ -418,6 +477,9 @@ private struct ServerPicker: View {
                     Text("Серверы").font(.title2.bold())
                     Spacer()
                     if model.joining { ProgressView().controlSize(.small) }
+                    Button { probe.refresh = UUID() } label: {
+                        Image(systemName:"arrow.clockwise")
+                    }.disabled(probe.checks == nil).help("Проверить адреса").accessibilityLabel("Проверить адреса")
                     Button("Готово") { model.pairing = false }.keyboardShortcut(.cancelAction)
                 }
                 ScrollView {
@@ -428,21 +490,7 @@ private struct ServerPicker: View {
                                     if server.selected { model.pairing = false }
                                     else { model.changeServer(tun, to:server.id) }
                                 } label: {
-                                    HStack(spacing:12) {
-                                        Image(systemName:"server.rack").foregroundStyle(.secondary)
-                                        VStack(alignment:.leading,spacing:3) {
-                                            Text(server.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                                            if model.servers.filter({ $0.name == server.name }).count > 1 {
-                                                Text(server.address).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                        Spacer()
-                                        if server.selected {
-                                            Label(tun.phase == .connected || model.online ? "Подключено" : "Выбран",systemImage:"checkmark")
-                                                .foregroundStyle(Color.accentColor).font(.callout)
-                                        }
-                                    }.padding(12).contentShape(Rectangle())
-                                     .background(server.selected ? Color.accentColor.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius:10))
+                                    card(server)
                                 }.buttonStyle(.plain)
                                 Button(role:.destructive) {
                                     model.pendingRemoval = server
@@ -453,12 +501,18 @@ private struct ServerPicker: View {
                             }
                         }
                     }
-                }.frame(height:min(324, CGFloat(model.servers.count) * 56))
+                }.frame(height:min(360, CGFloat(model.servers.reduce(0) { $0 + 58 + 26 * paths($1).count })))
                 if !model.pairError.isEmpty { Text(model.pairError).foregroundStyle(.red) }
                 Button { model.pairError = ""; model.adding = true } label: {
                     Label("Добавить сервер",systemImage:"plus")
                 }.controlSize(.large)
-            }.padding(22).frame(width:420).disabled(model.joining).interactiveDismissDisabled(model.joining)
+            }.padding(22).frame(width:476).disabled(model.joining).interactiveDismissDisabled(model.joining)
+            .task(id:checkID) {
+                probe.checks = nil
+                let (code, text) = await diagnostic("mpclient", ["paths"])
+                guard !Task.isCancelled else { return }
+                probe.checks = code == 0 ? (try? JSONDecoder().decode([String:[String:Bool]].self, from:Data(text.utf8))) ?? [:] : [:]
+            }
             .alert(item:$model.pendingRemoval) { server in
                 Alert(title:Text("Удалить «" + server.name + "» с Mac?"),
                       message:Text(server.address + "\nПривязка и настройки этого сервера будут удалены с Mac. Для повторного подключения понадобится новый код."),

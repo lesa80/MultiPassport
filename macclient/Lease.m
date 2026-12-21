@@ -187,6 +187,7 @@ static BOOL validPlan(NSDictionary *p) {
     if(![p isKindOfClass:NSDictionary.class]||
        (p[@"localRules"]&&![p[@"localRules"] isKindOfClass:NSNumber.class])||
        (p[@"groupRouting"]&&![p[@"groupRouting"] isKindOfClass:NSNumber.class])||
+       (p[@"endpoint"]&&(![p[@"endpoint"] isKindOfClass:NSString.class]||[p[@"endpoint"] length]>21))||
        (p[@"ipv6"]&&![p[@"ipv6"] isKindOfClass:NSNumber.class])||
        (p[@"udp"]&&![@[@"",@"all",@"rules"] containsObject:p[@"udp"]])||![p[@"server"] isKindOfClass:NSString.class]||
        ![p[@"interface"] isKindOfClass:NSString.class]||![p[@"interface"] hasPrefix:@"en"]||
@@ -359,7 +360,7 @@ static int attemptLease(BOOL full, BOOL trial, BOOL change, uid_t uid, gid_t gid
     NSMutableArray *scoped=[NSMutableArray array];
     if(running()&&!networkChanged&&store&&install(plan,iface,full,store,scoped)){
         printf("%s · проверяем путь через TUN · %s\n",dev,trial?"откат через 60 секунд":"до Ctrl+C или потери связи");
-        sendEvent(@{@"event":@"installed",@"ipv6":plan[@"ipv6"]?:@NO,@"udp":plan[@"udp"]?:@"",@"interface":iface,@"server":ip,@"external":@(!localServer(ntohl(inet_addr(ip.UTF8String)))),@"domains":@([plan[@"suffixes"] count])});
+        sendEvent(@{@"event":@"installed",@"ipv6":plan[@"ipv6"]?:@NO,@"udp":plan[@"udp"]?:@"",@"interface":iface,@"server":ip,@"endpoint":plan[@"endpoint"]?:@"",@"external":@(!localServer(ntohl(inet_addr(ip.UTF8String)))),@"domains":@([plan[@"suffixes"] count])});
         __block BOOL groups=[plan[@"groupRouting"] boolValue], rules=[plan[@"localRules"] boolValue];
         ok=supervise(out[0],trial?60:0,28,store,full,^(BOOL fromRules,BOOL active){
             if(fromRules)rules=active; else groups=active;
