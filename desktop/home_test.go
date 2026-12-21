@@ -1,7 +1,10 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -163,6 +166,33 @@ func TestHomeQueueMenu(t *testing.T) {
 	choose(name, "Временно отключить", true)
 	choose(name, "Восстановить на прежнем месте", false)
 	check([]string{"home", "extra"}, []string{"work"}, nil)
+}
+
+func TestPickerDisplaysSessionAddress(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	w := a.NewWindow("MultiPassport")
+	w.Resize(fyne.NewSize(440, 560))
+	u := ui{a: a, w: w, root: t.TempDir(), page: "servers", active: &upstream{s: profile()}, p: &proxy{}, cancel: func() {}}
+	for _, tc := range []struct{ addr, kind string }{
+		{"192.168.1.10:8443", "Локальный"},
+		{"203.0.113.11:9999", "Внешний"},
+	} {
+		if err := os.WriteFile(filepath.Join(u.root, "endpoint"), []byte(tc.addr), 0600); err != nil {
+			t.Fatal(err)
+		}
+		u.active.c.Endpoint = tc.addr
+		u.render()
+		markup := test.RenderToMarkup(w.Canvas())
+		for _, label := range []string{tc.kind, tc.addr, "Активен"} {
+			if !strings.Contains(markup, label) {
+				t.Fatalf("missing %s in server picker", label)
+			}
+		}
+		if u.pathCancel != nil {
+			t.Fatal("no standby addresses to probe")
+		}
+	}
 }
 
 func TestHomeServerRowOpensPicker(t *testing.T) {

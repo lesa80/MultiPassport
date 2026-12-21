@@ -10,7 +10,7 @@ The server detects live VPN gateways for new systemd-bound tunnels using a physi
 
 MultiPassport routes traffic from macOS, Android or Windows through a Linux server you control. Optionally install VPN software on the server and assign destinations or applications to ordered connections. Clients can also keep selected traffic on the device.
 
-**Status** • Pre-release source tree. This tree targets server 2.3.0, macOS build 39 and Android build 19. The server candidate is v2.3.0-rc.7. Windows x64 is available as Preview 5. All three clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. Private signing keys and production VPN profiles are excluded.
+**Status** • Pre-release source tree. This tree targets server 2.3.0, macOS build 41 and Android build 20. The server candidate is v2.3.0-rc.7. Windows x64 source targets Preview 6. The server picker shows the active endpoint and checks local and external addresses. Full TUN startup and recovery also check direct routes on all three platforms. All three clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. Private signing keys and production VPN profiles are excluded.
 
 ![Server connection map with three exits and seven example destinations](docs/images/console.png)
 
@@ -48,7 +48,7 @@ For DEB installations from rc.2, use `multipassport update --check` or **Нас�
 
 ## Client installers
 
-[macOS 15+ · Apple Silicon · Preview 39](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-39) · [Android 10+ · ARM64 · APK 19](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-19) · [Windows 10/11 x64 · Preview 5](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-5)
+[macOS 15+ · Apple Silicon · Preview 41](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-41) · [Android 10+ · ARM64 · APK 20](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-20) · [Windows 10/11 x64 · Preview 6](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-6)
 
 The Mac preview includes a detached project signature for the checksum manifest. It has no Apple Developer ID signature or notarization. macOS may block installation. Android uses the permanent release certificate. Before moving from a pilot build, arrange a new invitation and keep another way to access the server.
 

@@ -63,6 +63,8 @@ func run() error {
 			return errors.New("укажите номер сборки")
 		}
 		return json.NewEncoder(os.Stdout).Encode(clientupdate.Check(updateChannel, build))
+	case "paths":
+		return json.NewEncoder(os.Stdout).Encode(device.ProbeNativePaths(context.Background(), root))
 	case "catalog":
 		return json.NewEncoder(os.Stdout).Encode(device.SavedServers(root))
 	case "remove":
@@ -104,7 +106,7 @@ func run() error {
 		return err
 	case "policy", "sync", "status", "probe-server", "check", "serve", "panel", "ssh-stdio":
 	default:
-		return errors.New("mpclient [-dir каталог] [-listen 127.0.0.1:порт] init | public | pair | replace | updates сборка | catalog | add | select ID | remove ID | probe-server адрес | status | check домен:порт | serve | panel | ssh-stdio внешний-порт")
+		return errors.New("mpclient [-dir каталог] [-listen 127.0.0.1:порт] init | public | pair | replace | updates сборка | catalog | paths | add | select ID | remove ID | probe-server адрес | status | check домен:порт | serve | panel | ssh-stdio внешний-порт")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -307,7 +309,7 @@ func run() error {
 				}
 				current.Store(&upstream{candidate, session})
 				last = session.RulesRevision
-				emit(map[string]any{"listen": ln.Addr().String(), "server": candidate.Endpoint, "device": session.Device, "targets": session.Targets})
+				emit(map[string]any{"listen": ln.Addr().String(), "server": candidate.Endpoint, "external": device.ExternalEndpoint(candidate.Endpoint), "device": session.Device, "targets": session.Targets})
 			}
 		}()
 	}

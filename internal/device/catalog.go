@@ -63,10 +63,11 @@ func serverInfo(dir string) ServerInfo {
 // The original device directory is never moved. Each additional server owns its
 // credentials, group choices and address cache. Names are never used as paths.
 type SavedServer struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Address  string `json:"address"`
-	Selected bool   `json:"selected"`
+	Paths    []ServerPath `json:"paths"`
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Address  string       `json:"address"`
+	Selected bool         `json:"selected"`
 }
 
 func catalog(root string) string { return filepath.Clean(root) + ".servers" }
@@ -101,7 +102,7 @@ func saved(dir, id string, selected bool) (SavedServer, bool) {
 	if info.Name == "" {
 		info.Name = address
 	}
-	return SavedServer{ID: id, Name: info.Name, Address: address, Selected: selected}, true
+	return SavedServer{Paths: savedPaths(dir), ID: id, Name: info.Name, Address: address, Selected: selected}, true
 }
 
 func SavedServers(root string) []SavedServer {

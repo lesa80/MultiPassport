@@ -1,5 +1,11 @@
 # Changes
 
+## 2.3.0 · macOS Preview 41, Android 20 and Windows Preview 6
+
+- Show the active server address and test saved local and external addresses with the existing device credentials. Checking an address leaves the selected server and queue unchanged.
+- Check physical routes for direct rules and paths to physical DNS when the full tunnel starts or reconnects. On macOS, include existing direct rules in the initial tunnel plan.
+- Existing server 2.3.0-rc.7 profiles are supported. Windows and macOS remain preview builds.
+
 ## 2.3.0-rc.7 · Server release candidate, macOS Preview 39, Android 19 and Windows Preview 5
 
 - Drag interfaces between sections or use the row menu to reorder, disable and restore them. Existing permissions, explicit routes and saved queue positions are preserved.

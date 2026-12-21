@@ -18,6 +18,7 @@ import (
 )
 
 var prepareClient func(*device.Client) error
+var verifyDirect func(context.Context, device.Session) error
 var serverLookup = net.DefaultResolver.LookupNetIP
 var startAdapter func(context.Context, string, bool) (io.ReadWriteCloser, error)
 var tcpIdentity, udpIdentity func(string, string) device.Process
@@ -169,6 +170,9 @@ func (t *tunnel) probe() error {
 				stop()
 				conn.Close()
 				if e == nil && string(b[:]) == token[32:] {
+					if verifyDirect != nil && t.names.Full {
+						return verifyDirect(ctx, t.names.Policy())
+					}
 					return nil
 				}
 			}

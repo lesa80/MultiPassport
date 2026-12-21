@@ -64,10 +64,13 @@ private enum class Page {
     ADD,
 }
 
+private data class ServerPath(val address: String, val external: Boolean)
+
 private data class SavedServer(
     val id: String,
     val name: String,
     val address: String,
+    val paths: List<ServerPath>,
     val selected: Boolean,
 )
 
@@ -85,6 +88,12 @@ class MainActivity : ComponentActivity() {
                         item.getString("id"),
                         item.getString("name"),
                         item.getString("address"),
+                        item.getJSONArray("paths").let { paths ->
+                            List(paths.length()) { i ->
+                                val row = paths.getJSONObject(i)
+                                ServerPath(row.getString("address"), row.getBoolean("external"))
+                            }
+                        },
                         item.getBoolean("selected"),
                     )
                 }
@@ -888,6 +897,22 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Server(s: Screen) {
         var removing by remember { mutableStateOf<SavedServer?>(null) }
+        var refresh by remember { mutableIntStateOf(0) }
+        var checks by remember(servers, s.endpoint, refresh) { mutableStateOf<JSONObject?>(null) }
+        LaunchedEffect(servers, s.endpoint, refresh) {
+            if (servers.isEmpty()) return@LaunchedEffect
+            checks = withContext(Dispatchers.IO) {
+                runCatching {
+                    val probe = AndroidPlatform(applicationContext, links = connectivity.physical(), catalogOnly = true)
+                    JSONObject(Mobile.probePaths(bindingRoot.path, probe))
+                }.getOrElse { JSONObject() }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { refresh++ }, enabled = checks != null) {
+                Text(if (checks == null) "Проверяем адреса…" else "Проверить снова")
+            }
+        }
         removing?.let { server ->
             AlertDialog(
                 onDismissRequest = { removing = null },
@@ -916,14 +941,28 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(server.name, fontWeight = FontWeight.SemiBold)
-                            if (servers.count { it.name == server.name } > 1)
-                                Text(server.address, style = MaterialTheme.typography.bodySmall)
-                            if (server.selected)
-                                Text(
-                                    if (s.phase == Phase.UP) "Подключено" else "Выбран",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                            val active = if (server.selected && s.phase == Phase.UP) s.endpoint else ""
+                            val answers = checks?.optJSONObject(server.id)
+                            val paths = if (active.isNotEmpty() && server.paths.none { it.address == active })
+                                server.paths + ServerPath(active, s.remote) else server.paths
+                            if (server.selected && active.isEmpty())
+                                Text("Выбран", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            paths.forEach { path ->
+                                val current = active == path.address
+                                val label = if (path.external) "Внешний" else "Локальный"
+                                val status = when {
+                                    current -> "Активен"
+                                    checks == null -> "Проверка…"
+                                    answers?.has(path.address) != true -> "Не проверен"
+                                    answers.optBoolean(path.address) -> "Доступен"
+                                    else -> "Нет связи"
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text("$label · $status", style = MaterialTheme.typography.bodySmall,
+                                    color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (current) FontWeight.Bold else FontWeight.Normal)
+                                Text(path.address, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                         if (server.selected)
                             Text("✓", color = MaterialTheme.colorScheme.primary, fontSize = 22.sp)

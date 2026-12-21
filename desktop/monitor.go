@@ -149,7 +149,7 @@ func (u *ui) watch(gen int, dir string, p *proxy, up *upstream) {
 			if changed && p.tun != nil {
 				p.tun.replace(next)
 			}
-			if p.tun != nil && (retry || time.Since(probe) >= 30*time.Second) {
+			if p.tun != nil && (changed || time.Since(probe) >= 30*time.Second) {
 				err = p.tun.probe()
 				probe = time.Now()
 			}

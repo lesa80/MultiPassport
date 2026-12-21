@@ -39,6 +39,7 @@ data class Screen(
     val remote: Boolean = false,
     val recoveries: List<String> = emptyList(),
     val serverName: String = "",
+    val endpoint: String = "",
     val alwaysOn: Boolean = false,
 )
 
@@ -247,6 +248,7 @@ class TunnelService : VpnService() {
                     if (phase == Phase.UP) history.connected(elapsedRealtime())
                     else previous.recoveries,
                     info?.optString("ServerName") ?: previous.serverName,
+                    if (phase == Phase.UP) info?.optString("Endpoint").orEmpty() else "",
                     alwaysOn,
                 )
             if (
@@ -355,6 +357,7 @@ class TunnelService : VpnService() {
             }
         }
         probe(vpn, engine.beginProbe())
+        withContext(Dispatchers.IO) { engine.checkRoutes() }
         return vpn
     }
 
@@ -496,6 +499,7 @@ class TunnelService : VpnService() {
                     when {
                         ex is ProbeFailure -> ex.stage.reason
                         ex is WatchTimeout -> "Тайм-аут сетевого модуля"
+                        message.contains("прямы", ignoreCase = true) -> "Нет прямого маршрута"
                         message.contains("DNS") -> "Ошибка DNS"
                         attachingTunnel -> "Подключение TUN"
                         else -> "Нет связи с сервером"

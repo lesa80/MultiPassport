@@ -170,3 +170,16 @@ func TestLiveDeviceRoute(t *testing.T) {
 		t.Fatal(signals)
 	}
 }
+
+func TestInitialLocalRoutes(t *testing.T) {
+	var p plan
+	local := device.Session{Targets: []device.Target{{Address: "media.example.org:0", LocalInterface: "auto"}}}
+	for _, s := range []device.Session{local, {}, local} {
+		if err := p.setRouting(s, ""); err != nil {
+			t.Fatal(err)
+		}
+		if p.LocalRules != s.HasLocalRules() || p.GroupRouting {
+			t.Fatalf("unexpected routing flags: %+v", p)
+		}
+	}
+}

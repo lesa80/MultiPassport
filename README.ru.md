@@ -49,13 +49,13 @@ flowchart LR
 
 *Пример подключения к одному серверу. На Mac рабочая сеть используется только для заданных правил.*
 
-[macOS 15+ · Apple Silicon · Preview 39](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-39) · [Android 10+ · ARM64 · APK 19](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-19) · [Windows 10/11 x64 · Preview 5](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-5)
+[macOS 15+ · Apple Silicon · Preview 41](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-41) · [Android 10+ · ARM64 · APK 20](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-20) · [Windows 10/11 x64 · Preview 6](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-6)
 
 Выпуск для Mac предварительный. Проект подписал контрольные суммы. Подписи Apple Developer ID и нотариального заверения нет. macOS может заблокировать установку. Для перехода с пилотной версии Android заранее подготовьте новое приглашение.
 
 Для Mac с Apple Silicon используется **PKG**, для Android 10 и новее на ARM64 — **APK**. Пакеты собираются отдельно от сервера. [Установка, обновление и проверка подписей](docs/client-installers.ru.md). Установив клиент, создайте устройство в панели и отсканируйте его QR-код. Для каждого устройства нужен отдельный код.
 
-Версия и сборка видны на главном экране клиента. Кнопка «Проверить обновления» обращается к GitHub Releases, если при сборке задан репозиторий. [Как работает проверка](docs/client-installers.ru.md#проверка-обновлений).
+В исходниках macOS 41, Android 20 и Windows Preview 6 окно «Серверы» показывает доступность адресов и отмечает активный адрес. При запуске и восстановлении полного TUN проверяются [прямые маршруты](macclient/README.md#прямые-маршруты). Версия и сборка видны на главном экране клиента. Кнопка «Проверить обновления» обращается к GitHub Releases, если при сборке задан репозиторий. [Как работает проверка](docs/client-installers.ru.md#проверка-обновлений).
 
 Для автоматического восстановления VPN после обновления APK и перезагрузки включите [постоянную VPN в Android](android/README.md#постоянная-vpn). После перезагрузки разблокируйте телефон один раз. Открывать приложение не нужно.
 

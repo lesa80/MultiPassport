@@ -43,6 +43,7 @@ struct TUNReport: Decodable {
     @Published private(set) var detail = ""
     @Published private(set) var device = ""
     @Published private(set) var activeServer = ""
+    @Published private(set) var activeEndpoint = ""
     @Published private(set) var remote = false
     @Published private(set) var domains = 0
     @Published private(set) var trial = false
@@ -480,6 +481,7 @@ struct TUNReport: Decodable {
                 activeIPv6 = msg["ipv6"] as? Bool == true
                 remote = msg["external"] as? Bool == true
                 let kind = remote ? "Удалённо" : "Локально"
+                activeEndpoint = msg["endpoint"] as? String ?? ""
                 activeServer = kind + " · " + (msg["server"] as? String ?? "")
                 device = msg["interface"] as? String ?? ""
                 domains = msg["domains"] as? Int ?? 0

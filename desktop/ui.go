@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -53,6 +54,11 @@ func line(label string, ico fyne.Resource, f func()) *widget.Button {
 	return b
 }
 func (u *ui) render() {
+	u.pathGeneration++
+	if u.pathCancel != nil {
+		u.pathCancel()
+		u.pathCancel = nil
+	}
 	rows := device.SavedServers(u.root)
 	name := ""
 	for _, r := range rows {
@@ -102,6 +108,11 @@ func (u *ui) render() {
 		body = u.add(len(rows) > 0)
 	case u.page == "servers":
 		list := container.NewVBox()
+		type detailRow struct {
+			id, addr string
+			label    *widget.Label
+		}
+		var pending []detailRow
 		for _, r := range rows {
 			ico := theme.StorageIcon()
 			if r.Selected {
@@ -139,13 +150,36 @@ func (u *ui) render() {
 				d.SetDismissText("Отмена")
 				d.Show()
 			})
-			addr := r.Address
+			active := ""
 			if r.Selected && u.active != nil {
-				addr = "Подключено · " + u.active.c.Endpoint
+				active = u.active.c.Endpoint
 			}
-			detail := widget.NewLabel(addr)
-			detail.Wrapping = fyne.TextWrapWord
-			list.Add(container.NewVBox(container.NewBorder(nil, nil, nil, remove, choose), detail))
+			paths := r.Paths
+			found := false
+			for _, path := range paths {
+				found = found || active == path.Address
+			}
+			if active != "" && !found {
+				paths = append(paths, device.ServerPath{Address: active, External: device.ExternalEndpoint(active)})
+			}
+			list.Add(container.NewBorder(nil, nil, nil, remove, choose))
+			for _, path := range paths {
+				kind := "Локальный"
+				if path.External {
+					kind = "Внешний"
+				}
+				detail := widget.NewLabel(kind + " · " + path.Address)
+				detail.Wrapping = fyne.TextWrapWord
+				status := widget.NewLabel("Проверка…")
+				if path.Address == active {
+					status.SetText("Активен")
+					status.Importance = widget.SuccessImportance
+					status.TextStyle = fyne.TextStyle{Bold: true}
+				} else {
+					pending = append(pending, detailRow{r.ID, path.Address, status})
+				}
+				list.Add(container.NewBorder(nil, nil, nil, status, detail))
+			}
 			if r.Selected && u.active != nil && u.p != nil && u.p.tun != nil && u.p.addr.IsValid() {
 				list.Add(container.NewBorder(nil, nil, widget.NewLabel("Прокси"), nil, u.copyProxy()))
 			}
@@ -155,7 +189,39 @@ func (u *ui) render() {
 		} else {
 			list.Add(note("Отключитесь, чтобы сменить сервер или добавить новый."))
 		}
-		body = container.NewBorder(header("Серверы"), nil, nil, nil, container.NewVScroll(list))
+		top := header("Серверы")
+		if len(pending) > 0 {
+			refresh := btn("Проверить снова", theme.ViewRefreshIcon(), u.render)
+			refresh.Disable()
+			top = container.NewBorder(nil, nil, nil, refresh, top)
+			ctx, cancel := context.WithCancel(context.Background())
+			u.pathCancel = cancel
+			version, root, vault := u.pathGeneration, u.root, u.store
+			go func() {
+				answers := device.ProbePaths(ctx, root, vault, serverLookup, prepareClient)
+				if ctx.Err() != nil {
+					return
+				}
+				fyne.Do(func() {
+					if version != u.pathGeneration || ctx.Err() != nil {
+						return
+					}
+					for _, row := range pending {
+						ok, known := answers[row.id][row.addr]
+						switch {
+						case !known:
+							row.label.SetText("Не проверен")
+						case ok:
+							row.label.SetText("Доступен")
+						default:
+							row.label.SetText("Нет связи")
+						}
+					}
+					refresh.Enable()
+				})
+			}()
+		}
+		body = container.NewBorder(top, nil, nil, nil, container.NewVScroll(list))
 	default:
 		connected := u.active != nil && u.p != nil
 		content := container.NewVBox(title(status))

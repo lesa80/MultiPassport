@@ -21,6 +21,7 @@ type plan struct {
 	GroupRouting bool     `json:"groupRouting,omitempty"`
 	UDP          string   `json:"udp"`
 	IPv6         bool     `json:"ipv6"`
+	Endpoint     string   `json:"endpoint"`
 	Server       string   `json:"server"`
 	External     bool     `json:"external"`
 	Interface    string   `json:"interface"`
@@ -96,6 +97,7 @@ func preflight(c device.Client, s device.Session, full bool, dir string) (device
 		return s, p, err
 	}
 	p.External = device.ExternalEndpoint(c.Endpoint)
+	p.Endpoint = c.Endpoint
 	p.Server, _, _ = net.SplitHostPort(c.Endpoint)
 	p.Suffixes = dnsSuffixes(packet.NewNames(s, full))
 	p.Revision = s.Revision
@@ -107,13 +109,21 @@ func preflight(c device.Client, s device.Session, full bool, dir string) (device
 			p.UDP = "rules"
 		}
 	}
+	p.Checks = []string{"Защищённый сеанс с сервером установлен"}
+	err = p.setRouting(s, dir)
+	return s, p, err
+}
+
+// The first plan must describe existing local rules. refreshRules only
+// signals transitions that happen after the tunnel has been installed.
+func (p *plan) setRouting(s device.Session, dir string) error {
 	disabled, err := s.Disabled(dir)
 	if err != nil {
-		return s, p, err
+		return err
 	}
+	p.LocalRules = s.HasLocalRules()
 	p.GroupRouting = len(disabled) > 0
-	p.Checks = []string{"Защищённый сеанс с сервером установлен"}
-	return s, p, nil
+	return nil
 }
 
 // Probe a unique DNS record through the system resolver and send the
@@ -174,6 +184,8 @@ func refreshRules(h *packet.Handler, s *device.Session, next device.Session) {
 
 func watch(h *packet.Handler, s device.Session, p plan, closed <-chan struct{}) error {
 	var health monitor
+	// Each capture (including recovery) needs a fresh kernel route check.
+	checkRoutes := h.Names.Full && s.HasLocalRules()
 	nextDiscovery := time.Now().Add(30 * time.Second)
 	for {
 		// Bound the entire session refresh and internal tunnel check.
@@ -198,11 +210,18 @@ func watch(h *packet.Handler, s device.Session, p plan, closed <-chan struct{}) 
 				return errors.New("привязка устройства изменилась")
 			}
 			if err == nil {
+				if s.RulesRevision != session.RulesRevision {
+					checkRoutes = h.Names.Full && session.HasLocalRules()
+				}
 				refreshRules(h, &s, session)
 			}
 		}
 		if err == nil {
 			err = throughTUN(h, ctx)
+		}
+		if err == nil && checkRoutes {
+			err = s.CheckLocalRoutes(ctx)
+			checkRoutes = err != nil
 		}
 		cancel()
 		if health.update(err) {

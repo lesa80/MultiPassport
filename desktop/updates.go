@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-const previewBuild = 5
+const previewBuild = 6
 
 func previewName() string { return "Preview " + strconv.Itoa(previewBuild) }
 
