@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,60 @@ func Find(exe string) (Tray, error) {
 	if exe == "" {
 		return Tray{}, fmt.Errorf("не указан trayExecutable")
 	}
+	return find(exe, func(actual string) bool { return actual == exe })
+}
+
+// Match the exact system unit and the live tray binary to the same Debian
+// package. Do not guess by labels, PIDs saved on disk or a VPN brand.
+func FindForUnit(unit string) (Tray, error) {
+	if !regexp.MustCompile("^[A-Za-z0-9_][A-Za-z0-9_.@-]*[.]service$").MatchString(unit) {
+		return Tray{}, fmt.Errorf("неверное имя службы")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	read := func(cmd string, args ...string) (string, error) {
+		out, err := exec.CommandContext(ctx, cmd, args...).Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	path, err := read("systemctl", "show", "--property=FragmentPath", "--value", "--", unit)
+	if err != nil || path != "/usr/lib/systemd/system/"+unit && path != "/lib/systemd/system/"+unit {
+		return Tray{}, fmt.Errorf("нет системного файла службы %s", unit)
+	}
+	owner, err := read("dpkg-query", "-S", path)
+	pkg, file, ok := strings.Cut(owner, ": ")
+	if err != nil || !ok || file != path || !regexp.MustCompile("^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$").MatchString(pkg) {
+		return Tray{}, fmt.Errorf("не удалось определить пакет %s", unit)
+	}
+	files, err := read("dpkg-query", "-L", pkg)
+	if err != nil {
+		return Tray{}, err
+	}
+	approved, err := packagePaths(files, path)
+	if err != nil {
+		return Tray{}, err
+	}
+	return find(unit, func(actual string) bool { return approved[actual] })
+}
+
+func packagePaths(files, unit string) (map[string]bool, error) {
+	paths := map[string]bool{}
+	for _, f := range strings.Split(files, "\n") {
+		if !filepath.IsAbs(f) || filepath.Clean(f) != f {
+			continue
+		}
+		dir := filepath.Dir(f)
+		if (dir == "/lib/systemd/system" || dir == "/usr/lib/systemd/system") && strings.HasSuffix(f, ".service") && f != unit {
+			return nil, fmt.Errorf("пакет содержит несколько системных служб")
+		}
+		paths[f] = true
+	}
+	if !paths[unit] {
+		return nil, fmt.Errorf("служба не принадлежит пакету")
+	}
+	return paths, nil
+}
+
+func find(exe string, matches func(string) bool) (Tray, error) {
 	var items []string
 	if err := busCall(&items, "get-property", "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher", "RegisteredStatusNotifierItems"); err != nil {
 		return Tray{}, err
@@ -55,7 +111,7 @@ func Find(exe string) (Tray, error) {
 			continue
 		}
 		actual, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid[0]))
-		if err != nil || actual != exe {
+		if err != nil || !matches(actual) {
 			continue
 		}
 		if found.bus != "" {

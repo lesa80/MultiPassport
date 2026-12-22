@@ -190,7 +190,10 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 	verify := func() error { return verifyVPN(ctx, cfg, id) }
 	probe := func() (string, string) { return checkVPN(ctx, cfg, id) }
 	sample := func() (string, string) {
-		if err := verify(); err != nil {
+		check, cancel := context.WithTimeout(ctx, cfg.Timeout())
+		report, err := c.queueHealth.Monitor(check, cfg, id)
+		cancel()
+		if err != nil {
 			// An attached peer may lose its direct route while the VPN client
 			// remains connected. Never activate a manually stopped client.
 			if canSwitch && errors.Is(err, exits.ErrPeerRoute) {
@@ -198,7 +201,11 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 			}
 			return "inactive", err.Error()
 		}
-		return probe()
+		state, msg := probe()
+		if ctx.Err() == nil && (state != "failed" || p.ConfirmURL != "") && c.config().Revision() == s.revision {
+			report(state == "ok" || state == "partial")
+		}
+		return state, msg
 	}
 	state, msg := sample()
 	if !s.record(time.Now(), p, state, msg) || ctx.Err() != nil {
@@ -238,7 +245,7 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 		s.record(time.Now(), p, "inactive", err.Error())
 		return
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || c.config().Revision() != s.revision {
 		return
 	}
 	if err := checkChildren(cfg, id, exits.Exit.WaitDisconnected); err != nil {
@@ -260,7 +267,7 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 		s.record(time.Now(), p, "recoveryError", err.Error())
 		return
 	}
-	state, msg = probe()
+	state, msg = sample()
 	s.Failures = 0
 	s.record(time.Now(), p, state, "После переподключения · "+msg)
 }
@@ -286,7 +293,11 @@ func recoveryTray(ctx context.Context, cfg exits.Config, id string) (vpn.Tray, e
 }
 
 func vpnTray(cfg exits.Config, id string) (vpn.Tray, error) {
-	return vpn.Find(cfg.Exits[id].TrayExecutable)
+	e := cfg.Exits[id]
+	if e.SystemTransport() && e.Service != "" && e.AutoLink == "unit:"+e.Service {
+		return vpn.FindForUnit(e.Service)
+	}
+	return vpn.Find(e.TrayExecutable)
 }
 
 type vpnMenu interface {

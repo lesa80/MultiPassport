@@ -34,7 +34,7 @@ func (c Config) validateHealth() error {
 		if e.Type != "vpn" || e.Transport == "" || e.HTTPProxy != "" {
 			return fmt.Errorf("%s — для проверки нужен туннель VPN с транспортом", id)
 		}
-		if p.AutoReconnect && (e.TrayExecutable == "" || e.GatewayClient != "") {
+		if p.AutoReconnect && (e.GatewayClient != "" || e.TrayExecutable == "" && !(e.SystemTransport() && e.Service != "" && e.AutoLink == "unit:"+e.Service)) {
 			return fmt.Errorf("%s — доступно только ручное подключение", id)
 		}
 		if p.Interval < 15 || p.Interval > 3600 || p.Threshold < 2 || p.Threshold > 10 || p.Cooldown < 60 || p.Cooldown > 86400 {

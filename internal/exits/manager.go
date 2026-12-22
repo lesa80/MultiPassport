@@ -63,7 +63,8 @@ func (c Config) attemptQueue(ctx context.Context, groups []string, target string
 		return nil, result, err
 	}
 	seen := map[string]bool{}
-	for _, via := range groups {
+	guard, _ := ctx.Value(queueHealthKey{}).(*QueueHealth)
+	for gi, via := range groups {
 		if err := ctx.Err(); err != nil {
 			return nil, result, err
 		}
@@ -84,7 +85,7 @@ func (c Config) attemptQueue(ctx context.Context, groups []string, target string
 			}
 			result.Failures = append(result.Failures, msg)
 		}
-		for _, key := range order {
+		for oi, key := range order {
 			if seen[key] {
 				continue
 			}
@@ -108,6 +109,15 @@ func (c Config) attemptQueue(ctx context.Context, groups []string, target string
 				if err := ctx.Err(); err != nil {
 					return nil, result, err
 				}
+				var ticket queueAttempt
+				if guard != nil && e.Type == "vpn" && e.HTTPProxy == "" {
+					var skip bool
+					ticket, skip = guard.begin(id, dev, links, gi+1 < len(groups) || oi+1 < len(order))
+					if skip {
+						failure(fmt.Sprintf("%s/%s: временная пауза, пробуем следующий маршрут", id, dev))
+						continue
+					}
+				}
 				attempt, stop := context.WithTimeout(ctx, c.Timeout())
 				// Do not delay a configured fallback. A single VPN with one
 				// resolver may use the remaining dial budget to recover.
@@ -122,6 +132,7 @@ func (c Config) attemptQueue(ctx context.Context, groups []string, target string
 				conn, err := dial(e, attempt, dev, target)
 				stop()
 				if err != nil {
+					ticket.observe(ctx, target, err)
 					var timeout *resolverTimeout
 					result.DNSTimeout = errors.As(err, &timeout)
 					failure(fmt.Sprintf("%s/%s: %v", id, dev, err))
@@ -152,6 +163,7 @@ func (c Config) attemptQueue(ctx context.Context, groups []string, target string
 						continue
 					}
 				}
+				ticket.observe(ctx, target, nil)
 				return conn, candidate, nil
 			}
 		}
