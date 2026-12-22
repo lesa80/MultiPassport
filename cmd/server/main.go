@@ -147,6 +147,7 @@ func (s server) serve(w http.ResponseWriter, r *http.Request, cfg exits.Config) 
 		probe = &exits.FamilyProbe{}
 		ctx = probe.Context(ctx)
 	}
+	ctx = s.queueHealth.Context(ctx)
 	upstream, result, err := cfg.ConnectChecked(exits.ObserveDNS(ctx, func(ip string) { s.history.Lock(); row.DNS = ip; s.history.Unlock() }), order, r.Host, check)
 	s.history.Lock()
 	row.Result = result

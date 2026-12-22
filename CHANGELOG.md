@@ -1,5 +1,12 @@
 # Changes
 
+## 2.3.0-rc.8 · Server release candidate
+
+- Temporarily skip a VPN after DNS timeouts for two different names within 20 seconds or when both configured HTTPS probes fail. New connections use the next permitted path. A rule with a single path keeps it.
+- Show the pause in the interface list. A successful check or a new tunnel restores eligibility without rewriting the saved order.
+- Enable optional recovery for a VPN identified by its systemd service when the package and tray menu are unambiguous. The server checks both sites again before reconnecting and limits recovery to two attempts per outage.
+- Existing device pairings and client versions remain compatible. Automatic reconnection stays off until enabled for a VPN.
+
 ## 2.3.0 · macOS Preview 41, Android 20 and Windows Preview 6
 
 - Show the active server address and test saved local and external addresses with the existing device credentials. Checking an address leaves the selected server and queue unchanged.

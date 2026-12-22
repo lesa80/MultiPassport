@@ -1228,6 +1228,7 @@ function ExitList({d,cfg,manual,reserve,checkExit,pick,editOutlet}) {
         <div className="line end">{edit}</div>
       </div>
       const {up,device,ready,route,changed,stamp,last,monitor,pending,url}=exitStatus(d,s,manual[id])
+      const paused=d.queuePaused?.[id]
       const result=!url?'Не задан':!ready?'Ожидание маршрута':pending?(last?.dnsTimeout?'Ожидание DNS…':'Проверяем…'):
         last?last.error||'HTTP '+last.status:monitor?.state?healthLabel(monitor.state):'Нет проверок'
       const failed=!pending && (last ? problem(last) : monitor && !['ok','pending'].includes(monitor.state))
@@ -1236,7 +1237,8 @@ function ExitList({d,cfg,manual,reserve,checkExit,pick,editOutlet}) {
         <div className={up?'checkOK':'quiet'}><small className="exitCaption">Интерфейс</small>
           {up?device||'Активен':e.type==='vpn'?'Нет туннеля':'Недоступен'}
           {reserve?.id===s.id && <small>{reserve.switching?'Смена транспорта':reserve.reserve?'Резервный путь':'Основной путь'}</small>}</div>
-        <span className={ready&&!changed?'checkOK':'quiet'}><small className="exitCaption">Маршрут</small>{route}</span>
+        <span className={ready&&!changed?'checkOK':'quiet'}><small className="exitCaption">Маршрут</small>{route}
+          {paused&&<small className="vpnError">В очереди пропускается до {time(paused)}</small>}</span>
         <span className={failed?'vpnError':stamp?'checkOK':'quiet'} title={url}>
           <small className="exitCaption">Контрольный сайт</small><span>{result}</span>
           {stamp&&<small className="exitStamp">{time(stamp)}</small>}
@@ -1271,6 +1273,7 @@ function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy
   const connect=s.error&&!s.attached
   return <div className="stack">
     {s.error && <Alert color="orange">{s.error}</Alert>}
+    {d.queuePaused?.[id]&&<Alert color="orange">Нет ответа через VPN. До {time(d.queuePaused[id])} новые соединения используют следующий разрешённый интерфейс, если он есть. Порядок очереди сохранён.</Alert>}
     <Facts items={[
       ['Фактический маршрут',<ObservedPath d={d} id={id}/>],['Интерфейс',s.devices?.join(', ')],['DNS',d.dns?.[id]?.join(', ')],
       ['Служба',s.observed?.unit||e.service],['Шлюз',e.gatewayHost||e.peer],['Контрольный сайт',s.probe||e.probe],

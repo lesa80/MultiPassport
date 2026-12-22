@@ -1,6 +1,8 @@
 # MultiPassport
 
-Server rc.7 and the three clients share a queue editor. Use the **⋯** menu to move an interface, temporarily disable it or restore its position. The server controls which devices can move rules-only interfaces into the queue. Under **Очереди**, select the device, enable **Разрешить менять очередь в клиенте** and **Разрешить перенос из «Только для правил»**, then save. Existing permissions and the default order stay unchanged until edited. Drag rows to change the order or section. Resetting the client order keeps temporarily disabled interfaces in **Отключённые**. Explicit rules keep their paths.
+Server rc.8 temporarily skips a VPN after DNS timeouts for two different names in 20 seconds. New connections use the next permitted path for up to 30 seconds. A single permitted path stays in force. Optional automatic reconnection uses two HTTPS checks and the running VPN client's tray menu. No client upgrade is required.
+
+The server and the three clients share a queue editor. Use the **⋯** menu to move an interface, temporarily disable it or restore its position. The server controls which devices can move rules-only interfaces into the queue. Under **Очереди**, select the device, enable **Разрешить менять очередь в клиенте** and **Разрешить перенос из «Только для правил»**, then save. Existing permissions and the default order stay unchanged until edited. Drag rows to change the order or section. Resetting the client order keeps temporarily disabled interfaces in **Отключённые**. Explicit rules keep their paths.
 
 Open **Помощь** in any panel section to view the corresponding built-in guide in a new tab. Add a device without a routing diagram. Manage the shared queue and per-device overrides under **Queues**. Disabling a queue entry preserves explicit routes and their fallback order. See the [setup guide](docs/setup.ru.md).
 
@@ -10,7 +12,7 @@ The server detects live VPN gateways for new systemd-bound tunnels using a physi
 
 MultiPassport routes traffic from macOS, Android or Windows through a Linux server you control. Optionally install VPN software on the server and assign destinations or applications to ordered connections. Clients can also keep selected traffic on the device.
 
-**Status** • Pre-release source tree. This tree targets server 2.3.0, macOS build 41 and Android build 20. The server candidate is v2.3.0-rc.7. Windows x64 source targets Preview 6. The server picker shows the active endpoint and checks local and external addresses. Full TUN startup and recovery also check direct routes on all three platforms. All three clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. Private signing keys and production VPN profiles are excluded.
+**Status** • Pre-release source tree. This tree targets server 2.3.0, macOS build 41 and Android build 20. The server candidate is v2.3.0-rc.8. Windows x64 source targets Preview 6. The server picker shows the active endpoint and checks local and external addresses. Full TUN startup and recovery also check direct routes on all three platforms. All three clients show the installed build and support manual [GitHub release checks](docs/client-installers.ru.md#проверка-обновлений) when built with a repository name. The client interfaces are in Russian. Private signing keys and production VPN profiles are excluded.
 
 ![Server connection map with three exits and seven example destinations](docs/images/console.png)
 
@@ -38,7 +40,7 @@ A clean installation of rc.3 has no destination rules. To use the shared queue, 
 
 ## Ubuntu and Pop!_OS
 
-Open the [server release candidate](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.7) and copy one command from its release notes. Run it in Bash as the service user on Ubuntu or Pop!_OS 22.04+ (amd64 or arm64). Choose `--desktop` for the graphical wizard, `--headless` for SSH or `--check` to verify the download without installing. The installer verifies the signed manifest and matching DEB before requesting sudo. LAN or Wi-Fi is sufficient.
+Open the [server release candidate](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.8) and copy one command from its release notes. Run it in Bash as the service user on Ubuntu or Pop!_OS 22.04+ (amd64 or arm64). Choose `--desktop` for the graphical wizard, `--headless` for SSH or `--check` to verify the download without installing. The installer verifies the signed manifest and matching DEB before requesting sudo. LAN or Wi-Fi is sufficient.
 
 To build from source, create a local DEB on Linux with `make deb`. See the [setup guide](docs/setup.ru.md) for prerequisites, independent verification, first pairing and upgrades. Maintainers can [prepare a draft](docs/server-release.ru.md) separately.
 

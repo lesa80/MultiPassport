@@ -32,15 +32,16 @@ import (
 var assets embed.FS
 
 type console struct {
-	network   networkClient
-	recovery  recoveryMonitor
-	sshSocket string
-	clients   *registry
-	sites     siteChecks
-	health    healthMonitor
-	trial     *exits.Config
-	peerID    string
-	route     interface {
+	network     networkClient
+	recovery    recoveryMonitor
+	sshSocket   string
+	clients     *registry
+	sites       siteChecks
+	health      healthMonitor
+	queueHealth exits.QueueHealth
+	trial       *exits.Config
+	peerID      string
+	route       interface {
 		Sync(exits.Config, bool) peerroute.Result
 		Status() peerroute.Result
 	}
@@ -409,7 +410,7 @@ func (c *console) state(ctx context.Context) (map[string]any, error) {
 		peer = &status
 	}
 	network := c.networkState(ctx).withDirectPaths(cfg, states)
-	return map[string]any{"network": network, "packageVersion": packageVersion(), "health": c.health.snapshot(cfg), "peerRoute": peer, "devices": devices, "clients": clients, "pairEnabled": primary != "", "pairAddress": primary, "serverInfo": info, "host": c.hostname, "since": c.since, "revision": cfg.Revision(), "config": cfg.Workspace(), "media": exits.PhysicalMedia(ctx), "exits": states, "dns": dns, "history": c.history.snapshot()}, nil
+	return map[string]any{"network": network, "packageVersion": packageVersion(), "queuePaused": c.queueHealth.Paused(states), "health": c.health.snapshot(cfg), "peerRoute": peer, "devices": devices, "clients": clients, "pairEnabled": primary != "", "pairAddress": primary, "serverInfo": info, "host": c.hostname, "since": c.since, "revision": cfg.Revision(), "config": cfg.Workspace(), "media": exits.PhysicalMedia(ctx), "exits": states, "dns": dns, "history": c.history.snapshot()}, nil
 }
 
 func (c *console) manage(ctx context.Context, id, action string, apply bool, revision string) (string, error) {

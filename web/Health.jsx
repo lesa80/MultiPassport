@@ -45,7 +45,8 @@ export function HealthSettings({cfg,patch,Box,id:only}) {
     <p className="info">Сервер проверяет DNS и HTTPS через сам VPN. Если основной сайт недоступен, проверяет второй через тот же туннель. Любой ответ HTTPS подтверждает связь.</p>
     {Object.entries(cfg.exits).filter(([id,e])=>id===only&&e.type==='vpn'&&e.transport&&!e.httpProxy).map(([id,e])=>{
       const name=cfg.routing.names[id], p=health[id]
-      const canRestart=!!e.trayExecutable&&!e.gatewayHost
+      const canRestart=!e.gatewayClient && (!!e.trayExecutable ||
+        !!e.service && e.autoLink==='unit:'+e.service && !e.peer && !e.verifyPeerLog)
       function set(fields){
         const next={...health}
         if(!fields) delete next[id]
@@ -68,7 +69,7 @@ export function HealthSettings({cfg,patch,Box,id:only}) {
           {p.autoReconnect&&number('threshold','Сбоев подряд',2,10)}
           {p.autoReconnect&&number('cooldown','Пауза, с',60,86400)}
         </div>}
-        {p?.autoReconnect&&<small>До двух попыток за один сбой. Сервер не включает отключённый VPN и не прерывает работу зависимых туннелей.</small>}
+        {p?.autoReconnect&&<small>Нужен запущенный клиент VPN с доступным меню в системном трее. До двух попыток за один сбой. Сервер не включает отключённый VPN и не прерывает работу зависимых туннелей.</small>}
       </div>
     })}
   </Box>
