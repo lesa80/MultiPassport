@@ -143,6 +143,23 @@ func (c Config) SystemTargets(ctx context.Context) ([]SystemTarget, error) {
 }
 
 func (c Config) SystemTargetsForReconnect(ctx context.Context, known GatewayMemory) ([]SystemTarget, error) {
+	return c.SystemTargetsForLaunch(ctx, known, ApprovedGateway{})
+}
+
+// Root-enrolled launch targets are independent of remembered observations.
+// Prepared never authorizes traffic: the live socket must still be verified.
+type ApprovedGateway struct {
+	ID, Unit, Address string
+	Port              int
+}
+
+func (a ApprovedGateway) allows(id string, e Exit, parent Exit, all []Link) bool {
+	p := endpoint{a.Address, a.Port, "tcp"}
+	return a.ID != "" && a.ID == id && a.Unit != "" && e.Service == a.Unit && e.AutoLink == "unit:"+a.Unit &&
+		parent.Type == "physical" && p.valid() && !slices.ContainsFunc(all, func(l Link) bool { return slices.Contains(l.Addresses, a.Address) })
+}
+
+func (c Config) SystemTargetsForLaunch(ctx context.Context, known GatewayMemory, approved ApprovedGateway) ([]SystemTarget, error) {
 	if err := c.ValidateSystemRoutes(); err != nil {
 		return nil, err
 	}
@@ -167,7 +184,10 @@ func (c Config) SystemTargetsForReconnect(ctx context.Context, known GatewayMemo
 			if r.Auto {
 				t.Kind = "waiting"
 				p, detached := e.automaticEndpoint(ctx, all)
-				if detached {
+				if !p.valid() && approved.allows(r.Exit, e, c.Exits[e.Transport], all) {
+					p = endpoint{approved.Address, approved.Port, "tcp"}
+					t.Prepared = true
+				} else if detached {
 					if g, ok := known[r.Exit]; ok {
 						parent := c.Exits[e.Transport]
 						if devices, err := parent.interfaces(ctx, all); err == nil && len(devices) > 0 {
@@ -205,6 +225,9 @@ func (c Config) SystemTargetsForReconnect(ctx context.Context, known GatewayMemo
 			break
 		}
 		if t.Device == "" {
+			if t.Prepared {
+				*t = SystemTarget{Kind: "waiting"}
+			}
 			continue
 		}
 		t.Physical = e.Type == "physical"

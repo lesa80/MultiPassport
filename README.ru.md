@@ -24,7 +24,7 @@ MultiPassport позволяет выбрать, через какую сеть 
 
 | Компонент | Требования | Скачать |
 | --- | --- | --- |
-| Сервер Linux | Ubuntu или Pop!_OS от 22.04, amd64 или arm64 | [Сервер 2.3.0-rc.8 · DEB](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.8) |
+| Сервер Linux | Ubuntu или Pop!_OS от 22.04, amd64 или arm64 | [Сервер 2.3.0-rc.9 · DEB](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.9) |
 | [macOS](macclient/README.md) | macOS 15 и новее, Apple Silicon | [Preview 41 · PKG](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-41) |
 | [Android](android/README.md) | Android 10 и новее, ARM64 | [Сборка 20 · APK](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-20) |
 | [Windows](desktop/README.md) | Windows 10 или 11, x64 | [Preview 6 · Установщик PowerShell](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-6) |
@@ -39,7 +39,7 @@ MultiPassport позволяет выбрать, через какую сеть 
 
 ## Что нового
 
-- **Сервер 2.3.0-rc.8** временно пропускает зависший VPN, если разрешён другой маршрут. Для отдельных VPN можно включить автоматическое переподключение.
+- **Сервер 2.3.0-rc.9** позволяет управлять запуском и восстановлением VPN из панели и получать статистику по каждому выходу. Если переподключение не помогло, можно разрешить перезапуск службы.
 - **macOS 41, Android 20 и Windows Preview 6** показывают активный адрес сервера и проверяют прямые маршруты при запуске и восстановлении полного туннеля.
 - **В версии 2.3.0-rc.7** управление очередью в панели и клиентах стало одинаковым. Перетаскивайте интерфейсы или используйте меню строки, чтобы менять порядок, отключать и возвращать их на место.
 

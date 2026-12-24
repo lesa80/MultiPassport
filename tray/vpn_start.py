@@ -11,13 +11,6 @@ import time
 
 from controller import PORT
 
-# Only launch known local applications. Never execute paths supplied by the API.
-# SOTA's launcher sets up access to its system service.
-CLIENTS = {
-    "sota": ("/usr/lib/sota-connect/sotavpn", "/usr/bin/sotavpn"),
-    "amnezia": ("/opt/AmneziaVPN/bin/AmneziaVPN", "/usr/local/sbin/AmneziaVPN"),
-}
-
 
 def request(endpoint: str, payload: dict | None = None) -> dict | str:
     base = Path(os.environ["XDG_RUNTIME_DIR"]) / "multipassport2"
@@ -48,28 +41,10 @@ def tray_ready() -> bool:
     return result.returncode == 0 and result.stdout.strip() == "b true"
 
 
-def launch(name: str) -> None:
-    executable, launcher = CLIENTS[name]
-    if name == "amnezia" and not Path(launcher).is_file():
-        launcher = executable
-    for exe in Path("/proc").glob("[0-9]*/exe"):
-        try:
-            if exe.lstat().st_uid == os.getuid() and exe.samefile(executable):
-                print(name, "· клиент уже запущен")
-                return
-        except OSError:
-            continue
-    # A separate unit keeps the GUI alive when the login task finishes.
-    subprocess.run(
-        ["/usr/bin/systemd-run", "--user", "--quiet", "--collect", "--service-type=exec",
-         "--unit=multipassport-client-" + name, "--property=PartOf=graphical-session.target",
-         "--", launcher], timeout=8, check=True)
-    print(name, "· клиент запущен")
-
-
 class Login:
     def __init__(self) -> None:
-        self.pending = dict.fromkeys(CLIENTS, "ожидание трея и сервера")
+        self.pending: dict[str, str] = {}
+        self.initialized = False
         self.launched = set()
         self.sent = set()
 
@@ -77,16 +52,19 @@ class Login:
         config = data["config"]["exits"]
         exits = {e["id"]: e for e in data["exits"]}
         ready = {key for key, e in exits.items() if e.get("devices") and not e.get("error")}
+        # Modern bindings are handled by the persistent per-exit supervisor.
+        if not self.initialized:
+            self.initialized = True
+            self.pending = {k: "ожидание рабочего стола" for k, e in config.items()
+                            if e.get("type") == "vpn" and e.get("trayExecutable")
+                            and not e.get("autoLink") and not e.get("gatewayClient")}
         for name in list(self.pending):
             item = config.get(name)
-            if not item or item.get("trayExecutable") != CLIENTS[name][0] or item.get("gatewayClient"):
+            if not item or not item.get("trayExecutable") or item.get("autoLink") or item.get("gatewayClient"):
                 print(name, "· нет подходящего клиента в профиле, пропуск")
                 del self.pending[name]
                 continue
             try:
-                if name not in self.launched:
-                    launch(name)
-                    self.launched.add(name)
                 if name in ready:
                     print(name, "· выход готов", *exits[name]["devices"])
                     del self.pending[name]
@@ -95,6 +73,9 @@ class Login:
                 if parent and parent not in ready:
                     self.pending[name] = "ожидание выхода " + parent
                     continue
+                if name not in self.launched and not exits.get(name, {}).get("attached"):
+                    request("vpn", dict(id=name, action="launch", revision=data["revision"], apply=True))
+                    self.launched.add(name)
                 if name in self.sent or exits.get(name, {}).get("attached"):
                     self.pending[name] = "ожидание готовности туннеля"
                     continue

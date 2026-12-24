@@ -42,7 +42,9 @@ for name in vpn-start prepare-gateway; do
         "deploy/multipassport-$name.service" > "$units/multipassport-$name.service"
 done
 install -d "$dir/usr/lib/systemd/system"
-install -m644 deploy/multipassport-{update,network,links}@.{socket,service} "$dir/usr/lib/systemd/system/"
+install -m644 deploy/multipassport-{update,network,links,recovery}@.{socket,service} "$dir/usr/lib/systemd/system/"
+install -m644 deploy/multipassport-managed@.service "$dir/usr/lib/systemd/system/"
+install -m644 deploy/managed_vpn.py deploy/service_recovery.py "$lib/"
 install -m644 deploy/{release_update.py,release-public.sha256} "$lib/"
 printf '%s\n' "$version" > "$lib/package-version"
 install -m755 deploy/multipassport "$dir/usr/bin/"

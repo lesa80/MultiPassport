@@ -1,5 +1,12 @@
 # Changes
 
+## 2.3.0-rc.9 · Server release candidate
+
+- Start and reconnect supported desktop VPNs from the web panel. The server matches the application to its system service and respects a manual pause.
+- Optionally restart a specific VPN service after a failed reconnect. This requires a local administrator grant. The panel can check the grant without interrupting a tunnel.
+- Support an optional console profile for NGate on Linux with systemd 252 or later. Enrollment stays on the host, with encrypted credentials and a single mobile confirmation request per login attempt.
+- Provide per-exit traffic statistics to compatible clients on request. Existing clients can keep their current pairings.
+
 ## 2.3.0-rc.8 · Server release candidate
 
 - Temporarily skip a VPN after DNS timeouts for two different names within 20 seconds or when both configured HTTPS probes fail. New connections use the next permitted path. A rule with a single path keeps it.

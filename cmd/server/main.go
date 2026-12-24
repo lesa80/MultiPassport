@@ -100,6 +100,7 @@ func (s server) serve(w http.ResponseWriter, r *http.Request, cfg exits.Config) 
 	var fromClient *bufio.Reader
 	var response *bufio.Reader
 	var initial []byte
+	var retried int64
 	var web bool
 	var check exits.CheckConnection
 	udp := f != nil && strings.HasPrefix(f.Network, "udp")
@@ -129,6 +130,8 @@ func (s server) serve(w http.ResponseWriter, r *http.Request, cfg exits.Config) 
 			}
 			attempt, stop := context.WithTimeout(ctx, cfg.Timeout())
 			defer stop()
+			// Exclude prior replay attempts from the final path.
+			retried = row.Up
 			reply, err := awaitOpening(attempt, conn, counter{conn, &s.history, row, false}, initial, cfg.Timeout())
 			if err != nil {
 				return err
@@ -150,6 +153,7 @@ func (s server) serve(w http.ResponseWriter, r *http.Request, cfg exits.Config) 
 	ctx = s.queueHealth.Context(ctx)
 	upstream, result, err := cfg.ConnectChecked(exits.ObserveDNS(ctx, func(ip string) { s.history.Lock(); row.DNS = ip; s.history.Unlock() }), order, r.Host, check)
 	s.history.Lock()
+	row.retried = retried
 	row.Result = result
 	row.DialMS = time.Now().UnixMilli() - row.Start
 	s.history.Unlock()
@@ -358,6 +362,7 @@ func main() {
 		}
 	}
 	go panel.maintainNetwork(ctx)
+	go panel.runDesktop(ctx)
 	healthDone := make(chan struct{})
 	go func() { defer close(healthDone); panel.runHealth(ctx) }()
 	go checkReleases(ctx)

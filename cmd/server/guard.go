@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"multipassport.local/v2/internal/exits"
@@ -15,8 +16,15 @@ import (
 // Check an exit once per interval for all streams that existed before the
 // snapshot. Do not affect a fresh connection made during a route change.
 type pathGuard struct {
-	mu     sync.Mutex
-	active map[net.Conn]exits.Result
+	viewers atomic.Int32
+	last    atomic.Pointer[linkSnapshot]
+	mu      sync.Mutex
+	active  map[net.Conn]exits.Result
+}
+
+type linkSnapshot struct {
+	at    time.Time
+	items []exits.State
 }
 
 func (g *pathGuard) watch(conn net.Conn, result exits.Result) func() {
@@ -41,13 +49,17 @@ func (g *pathGuard) run(ctx context.Context, current func() exits.Config) {
 			g.mu.Lock()
 			snapshot := maps.Clone(g.active)
 			g.mu.Unlock()
-			if len(snapshot) == 0 {
+			last := g.last.Load()
+			if len(snapshot) == 0 && (g.viewers.Load() == 0 || last != nil && time.Since(last.at) < 10*time.Second) {
 				continue
 			}
 			c := current()
 			check, cancel := context.WithTimeout(ctx, c.Timeout())
 			states, err := c.Inventory(check)
 			cancel()
+			if err == nil {
+				g.last.Store(&linkSnapshot{time.Now(), states})
+			}
 			valid := map[string][]string{}
 			if err == nil {
 				for _, s := range states {

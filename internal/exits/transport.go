@@ -221,6 +221,14 @@ func (e Exit) checkUnderlay(ctx context.Context, parents []string, all []Link, c
 	return peerDevice(out, allowed)
 }
 
+// Only these two cases are eligible for automatic desktop recovery.
+// A failed inspection (e.g. missing helper) is not a missing interface.
+func LostTunnel(err error) bool {
+	return errors.Is(err, errNoDevice) || errors.Is(err, ErrUnconfirmedSocket)
+}
+
+var ErrUnconfirmedSocket = errors.New("нет подтверждённых подключений TCP или UDP")
+
 var ErrPeerRoute = errors.New("маршрут к VPN-шлюзу не подтверждён")
 
 func peerDevice(out []byte, allowed []string) (string, error) {
@@ -260,7 +268,7 @@ func serviceDevice(out, service string, allowed []string, links []Link) (string,
 		device = dev
 	}
 	if device == "" {
-		return "", fmt.Errorf("нет подтверждённых подключений TCP или UDP службы %s через %v", service, allowed)
+		return "", fmt.Errorf("%w службы %s через %v", ErrUnconfirmedSocket, service, allowed)
 	}
 	return device, nil
 }

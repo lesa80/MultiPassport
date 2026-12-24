@@ -1,0 +1,36 @@
+[Unit]
+Description=MultiPassport approved VPN client for UID %i
+Wants=network-online.target user@%i.service
+After=network-online.target user@%i.service multipassport-links@%i.socket
+Requires=multipassport-links@%i.socket
+ConditionPathExists=/etc/multipassport/managed-%i/encrypted
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+User=%i
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+Type=exec
+LoadCredentialEncrypted=client.ini:/etc/multipassport/managed-%i/encrypted
+BindReadOnlyPaths=/etc/multipassport/managed-%i/hosts:/etc/hosts
+RuntimeDirectory=multipassport-managed-%i
+RuntimeDirectoryMode=0700
+StateDirectory=multipassport-managed-%i
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/multipassport-managed-%i
+ExecStart=/usr/bin/python3 -IBu /usr/lib/multipassport/managed_vpn.py serve
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=12
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

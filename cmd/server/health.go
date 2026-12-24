@@ -17,16 +17,17 @@ import (
 )
 
 type healthStatus struct {
-	State    string `json:"state"`
-	Message  string `json:"message"`
-	Checked  int64  `json:"checked"`
-	Failures int    `json:"failures"`
-	Attempts int    `json:"attempts"`
-	RetryAt  int64  `json:"retryAt,omitempty"`
-	revision string
-	next     time.Time
-	busy     bool
-	manual   bool
+	State     string `json:"state"`
+	Message   string `json:"message"`
+	Checked   int64  `json:"checked"`
+	Failures  int    `json:"failures"`
+	Attempts  int    `json:"attempts"`
+	RetryAt   int64  `json:"retryAt,omitempty"`
+	revision  string
+	next      time.Time
+	busy      bool
+	manual    bool
+	triedMenu bool
 }
 type healthEvent struct {
 	Time    int64  `json:"time"`
@@ -112,8 +113,12 @@ func (s *healthStatus) record(now time.Time, p exits.HealthPolicy, state, msg st
 	s.next = now.Add(time.Duration(p.Interval) * time.Second)
 	if state != "failed" {
 		s.Failures = 0
+		if state == "inactive" {
+			s.triedMenu = false
+		}
 		if state == "ok" || state == "partial" {
 			s.Attempts = 0
+			s.triedMenu = false
 		}
 		return false
 	}
@@ -130,6 +135,25 @@ func (s *healthStatus) record(now time.Time, p exits.HealthPolicy, state, msg st
 		return false
 	}
 	return true
+}
+
+// A successful route probe between scheduled checks breaks the failure
+// streak even if the socket is gone again at the next sampling instant.
+func (m *recoveryMonitor) breakStreak(id, probe string, s *healthStatus) bool {
+	m.Lock()
+	defer m.Unlock()
+	w := m.routes[id]
+	if w == nil || w.probe != probe || w.lastResponse <= s.Checked {
+		return false
+	}
+	s.Failures = 0
+	s.Attempts = 0
+	s.triedMenu = false
+	return true
+}
+
+func (s healthStatus) secondLevel() bool {
+	return s.Attempts == 1 && s.triedMenu && s.State == "failed"
 }
 
 func (c *console) runHealth(ctx context.Context) {
@@ -163,6 +187,7 @@ func (c *console) runHealth(ctx context.Context) {
 					s.next = time.Time{}
 					s.Failures = 0
 					s.revision = revision
+					s.triedMenu = false
 					s.manual = false
 				}
 				if now.Before(s.next) {
@@ -176,6 +201,21 @@ func (c *console) runHealth(ctx context.Context) {
 			m.mu.Unlock()
 		}
 	}
+}
+
+// A parent route failure must not restart its child. Only a live client
+// with a valid underlay can recover a missing TUN or outer socket.
+func desktopPathLost(ctx context.Context, cfg exits.Config, id string, err error) bool {
+	e := cfg.Exits[id]
+	if !exits.LostTunnel(err) || !e.SystemTransport() || cfg.Preflight(ctx, id) != nil {
+		return false
+	}
+	t, lookup := vpnTray(cfg, id)
+	if lookup != nil {
+		return false
+	}
+	action, _, lookup := t.Action()
+	return lookup == nil && action == "disconnect"
 }
 
 func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, s healthStatus) {
@@ -196,6 +236,14 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 		if err != nil {
 			// An attached peer may lose its direct route while the VPN client
 			// remains connected. Never activate a manually stopped client.
+			if desktopPathLost(ctx, cfg, id, err) {
+				// Ask the existing helper to rediscover the direct gateway first.
+				select {
+				case c.network.changes <- time.Now():
+				default:
+				}
+				return "failed", err.Error()
+			}
 			if canSwitch && errors.Is(err, exits.ErrPeerRoute) {
 				return "failed", err.Error()
 			}
@@ -208,6 +256,7 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 		return state, msg
 	}
 	state, msg := sample()
+	c.recovery.breakStreak(id, cfg.Exits[id].Probe, &s)
 	if !s.record(time.Now(), p, state, msg) || ctx.Err() != nil {
 		return
 	}
@@ -241,12 +290,20 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 		s.record(time.Now(), p, state, msg)
 		return
 	}
-	if err = verify(); err != nil && !(canSwitch && errors.Is(err, exits.ErrPeerRoute)) {
+	if err = verify(); err != nil && !(canSwitch && errors.Is(err, exits.ErrPeerRoute)) && !desktopPathLost(ctx, cfg, id, err) {
 		s.record(time.Now(), p, "inactive", err.Error())
 		return
 	}
 	if ctx.Err() != nil || c.config().Revision() != s.revision {
 		return
+	}
+	if cfg.Exits[id].SystemTransport() {
+		grant, loadErr := c.loadDesktop(id)
+		changed := grant.Client.Unit != "" && (grant.Client.Unit != cfg.Exits[id].Service || !grant.Client.Valid())
+		if loadErr != nil || grant.Paused || changed || !c.desktopCurrent(id, s.revision) {
+			s.State, s.Message = "blocked", "Восстановление приостановлено. Проверьте запуск и привязку клиента"
+			return
+		}
 	}
 	if err := checkChildren(cfg, id, exits.Exit.WaitDisconnected); err != nil {
 		s.State = "blocked"
@@ -257,11 +314,29 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 		c.tryTransport(ctx, cfg, pair, &s, t)
 		return
 	}
+	if c.recovery.breakStreak(id, cfg.Exits[id].Probe, &s) {
+		s.record(time.Now(), p, "pending", "Маршрут ответил во время проверки. Переподключение отменено")
+		return
+	}
+	var grant desktopPolicy
+	service := false
+	if s.secondLevel() {
+		grant, service = c.recoveryPermission(cfg, id)
+	}
 	s.Attempts++
 	s.State = "recovering"
 	s.Message = fmt.Sprintf("Попытка %d из %d после %d сбоев · %s", s.Attempts, recoveryLimit, s.Failures, msg)
-	c.health.publish(id, s, false)
-	err = restartVPN(t, cfg.Exits[id].WaitDisconnected, verify, waitForVPN)
+	label := "После переподключения"
+	if service {
+		s.State = "serviceRestart"
+		s.Message = "Переподключение не помогло. Перезапускаем службу " + grant.Client.Unit
+		label = "После перезапуска службы"
+		c.health.publish(id, s, false)
+		err = c.recoverService(ctx, cfg, id, grant)
+	} else {
+		c.health.publish(id, s, false)
+		err = restartMenu(t, cfg.Exits[id].WaitDisconnected, verify, waitForVPN, func() { s.triedMenu = true })
+	}
 	s.RetryAt = time.Now().Add(time.Duration(p.Cooldown) * time.Second).UnixMilli()
 	if err != nil {
 		s.record(time.Now(), p, "recoveryError", err.Error())
@@ -269,7 +344,7 @@ func (c *console) healthCycle(ctx context.Context, cfg exits.Config, id string, 
 	}
 	state, msg = sample()
 	s.Failures = 0
-	s.record(time.Now(), p, state, "После переподключения · "+msg)
+	s.record(time.Now(), p, state, label+" · "+msg)
 }
 
 func checkChildren(cfg exits.Config, id string, down func(exits.Exit) error) error {
@@ -320,6 +395,9 @@ func waitForVPN(limit time.Duration, check func() error) error {
 // After requesting a disconnect, always attempt to restore the original
 // connection, even on timeout or graceful shutdown. Never start an idle VPN.
 func restartVPN(t vpnMenu, down, up func() error, wait func(time.Duration, func() error) error) error {
+	return restartMenu(t, down, up, wait, func() {})
+}
+func restartMenu(t vpnMenu, down, up func() error, wait func(time.Duration, func() error) error, accepted func()) error {
 	action, _, err := t.Action()
 	if err != nil {
 		return err
@@ -344,6 +422,7 @@ func restartVPN(t vpnMenu, down, up func() error, wait func(time.Duration, func(
 	if err = wait(8*time.Second, func() error { return t.Set(true) }); err != nil {
 		return errors.Join(disconnected, err)
 	}
+	accepted()
 	connected := wait(35*time.Second, func() error {
 		a, _, e := t.Action()
 		if e != nil {

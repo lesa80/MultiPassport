@@ -216,7 +216,12 @@ func (c *console) networkTargets(ctx context.Context, cfg exits.Config) ([]exits
 	c.network.mu.Lock()
 	known := c.network.known
 	c.network.mu.Unlock()
-	targets, err := cfg.SystemTargetsForReconnect(ctx, known)
+	var approved exits.ApprovedGateway
+	b := managedRegistration(cfg)
+	if st := b.send(ctx, "status"); st != nil && st.Wanted && (st.Phase == "preparing" || st.Phase == "auth" || st.Phase == "recovering" || st.Phase == "connected") {
+		approved = exits.ApprovedGateway{ID: b.ID, Unit: b.Unit, Address: b.Address, Port: b.Port}
+	}
+	targets, err := cfg.SystemTargetsForLaunch(ctx, known, approved)
 	if err == nil {
 		c.network.mu.Lock()
 		defer c.network.mu.Unlock()
