@@ -769,6 +769,10 @@ func (c *console) clientHandler(listen string) http.Handler {
 				log.Printf("Внешнее подключение · %s · %s", id, ip)
 			}
 			defer func() { c.mu.Lock(); delete(b.connected, conn); c.mu.Unlock() }()
+			if req.RequestURI == "/v1/traffic" {
+				c.streamTraffic(w, req, r, &g)
+				return
+			}
 			if req.RequestURI == "/v1/local-flows" {
 				c.localFlows(w, req, r)
 				return

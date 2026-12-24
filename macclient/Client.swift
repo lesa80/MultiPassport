@@ -619,6 +619,48 @@ private struct TrayMark: View {
     }
 }
 
+private struct TrafficReadout: View {
+    let incoming: Bool
+    let rate: Double?
+    let volume: UInt64?
+    @Environment(\.colorScheme) private var scheme
+
+    private var direction: TrafficDirection { incoming ? .download : .upload }
+    private var title: String { direction.title }
+    private var accent: Color { rate == nil ? .secondary : direction.color(scheme) }
+
+    var body: some View {
+        let speed = rate.map { TrafficMeter.format($0) + "/с" } ?? "—"
+        let total = volume.map { TrafficMeter.format(Double($0)) } ?? "—"
+        VStack(spacing:5) {
+            HStack(spacing:3) {
+                Image(systemName:direction.symbol)
+                Text(title)
+            }.font(.system(size:12,weight:.medium)).foregroundStyle(accent)
+            Text(TrafficDirection.speed(rate,size:19)).frame(height:23)
+            Text("Всего \(total)").font(.system(size:11)).foregroundStyle(.secondary)
+        }
+        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.82)
+        .frame(width:94)
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(speed), всего \(total)")
+        .help("Трафик TUN за сеанс · \(title) · \(speed) · всего \(total)")
+    }
+}
+
+private struct TrafficOverlay: View {
+    @ObservedObject var traffic: TunnelTraffic
+    var body: some View {
+        let meter = traffic.meter
+        HStack(spacing:0) {
+            TrafficReadout(incoming:true, rate:meter.download, volume:meter.total?.received)
+            Spacer(minLength:0)
+            TrafficReadout(incoming:false, rate:meter.upload, volume:meter.total?.sent)
+        }.frame(width:352).offset(y:40)
+    }
+}
+
 private struct PowerButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
@@ -646,18 +688,18 @@ private struct PowerButton: View {
         ZStack {
             Circle().fill(tint.opacity(0.045)).stroke(tint.opacity(0.16))
             Circle().stroke(tint.opacity(0.48), style: StrokeStyle(lineWidth:5, dash:[1,7.42]))
-                .padding(12.5)
+                .padding(9)
             Circle().fill(Color(nsColor:.controlBackgroundColor))
-                .stroke(tint.opacity(0.13)).padding(20)
+                .stroke(tint.opacity(0.13)).padding(14)
                 .shadow(color:tint.opacity(0.16), radius:7, y:4)
             Button(action:perform) {
-                VStack(spacing:12) {
-                    Image(systemName:icon).font(.system(size:39,weight:.medium))
-                    Text(state.action.rawValue).font(.system(size:14,weight:.semibold))
+                VStack(spacing:9) {
+                    Image(systemName:icon).font(.system(size:33,weight:.medium))
+                    Text(state.action.rawValue).font(.system(size:13,weight:.semibold))
                         .lineLimit(1).minimumScaleFactor(0.85)
                 }
                 .foregroundStyle(.white)
-                .frame(width:164,height:164)
+                .frame(width:130,height:130)
                 .background(Circle().fill(LinearGradient(colors:[tint, tint.mix(with:.black,by:0.26)],
                                                           startPoint:.top, endPoint:.bottom)))
                 .overlay(Circle().strokeBorder(.white.opacity(0.22)))
@@ -669,7 +711,7 @@ private struct PowerButton: View {
                 ProgressView().controlSize(.small).tint(tint).offset(y:104)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
-        }.frame(width:218,height:218)
+        }.frame(width:164,height:164)
     }
 }
 
@@ -769,8 +811,10 @@ private struct ConnectionView: View {
         let dragPrefix = UUID().uuidString
         @Published var dropTarget: String?
         @Published var height: CGFloat = 482
+        @Published var showTraffic = false
     }
     @StateObject private var layout = WindowLayout()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var showGroups: Bool {
         (!tun.groups.isEmpty || !tun.outside.isEmpty) && (tun.phase == .connected || (tun.phase == .off && model.online))
     }
@@ -896,15 +940,17 @@ private struct ConnectionView: View {
             VStack(alignment:.leading,spacing:4) {
                 HStack {
                     Text(section.rawValue).font(.headline)
+                        .foregroundStyle(rows.isEmpty ? Color.secondary : Color.primary)
                     Spacer()
+                    if rows.isEmpty && !inQueue && !tun.order.allowed.isEmpty {
+                        Text(layout.dropTarget == key ? "Отпустите здесь" : "Перетащите сюда")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if inQueue && tun.order.custom != nil {
                         Button("Сбросить") { tun.resetOrder() }
                             .buttonStyle(.link).font(.caption)
                             .help("Вернуть порядок сервера. Отключённые интерфейсы останутся выключенными.")
                     }
-                }
-                if rows.isEmpty {
-                    Text("Перетащите подключение сюда").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(.vertical,4).contentShape(Rectangle())
@@ -915,8 +961,8 @@ private struct ConnectionView: View {
                 if over { layout.dropTarget = key } else if layout.dropTarget == key { layout.dropTarget = nil }
             }
             ForEach(rows) { group in groupRow(group,section:section) }
-            if inQueue && rows.allSatisfy({ tun.excluded.contains($0.id) }) {
-                Text("Нет активных подключений. Запросы по очереди будут отклонены.")
+            if inQueue && rows.isEmpty {
+                Text("Очередь пуста. Запросы без правила будут отклонены.")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
             }
         }
@@ -938,9 +984,6 @@ private struct ConnectionView: View {
                 Text(tun.switchProblem).font(.caption).foregroundStyle(.red)
             } else if !members(.off).isEmpty {
                 Text(tun.queueOnly ? "Выключенные интерфейсы пропускаются в очереди. Явные правила сохраняются." : "Если основное подключение выключено, соединение и DNS идут напрямую с Mac.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else if !tun.order.allowed.isEmpty {
-                Text("Перетащите интерфейс или откройте меню «⋯».")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -988,7 +1031,10 @@ private struct ConnectionView: View {
                     .foregroundStyle(.secondary).padding(.top,7).frame(minHeight:showGroups ? 24 : 36,alignment:.top)
                 PowerButton(state:state,tint:tint,busy:tun.planning || [.checking,.starting].contains(tun.phase)) {
                     model.perform(tun)
-                }.padding(.vertical,showGroups ? 12 : 20).disabled(model.joining || tun.phase == .stopping || tun.showPlan)
+                }
+                .disabled(model.joining || tun.phase == .stopping || tun.showPlan)
+                .frame(width:328,height:showGroups ? 204 : 224)
+                .overlay { TrafficOverlay(traffic:tun.traffic) }
                 if tun.phase == .waiting {
                     Button("Отменить восстановление") { model.stop(); tun.stop() }
                         .buttonStyle(.link).padding(.bottom,14)
@@ -1011,7 +1057,36 @@ private struct ConnectionView: View {
         .fixedSize(horizontal:false,vertical:true)
     }
 
+    private func toggleTraffic() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration:0.22)) { layout.showTraffic.toggle() }
+    }
+
     var body: some View {
+        HStack(spacing:0) {
+            mainPane
+            if layout.showTraffic && model.registered {
+                OutletPanel(monitor:tun.outlets,queue:members(.queue),rules:members(.rules),
+                            disabled:members(.off))
+                    .overlay(alignment:.leading) { Divider() }
+                    .transition(.move(edge:.trailing).combined(with:.opacity))
+            }
+        }
+        .frame(height:min(layout.height, (NSScreen.main?.visibleFrame.height ?? 800) - 82))
+        .clipped()
+        .toolbar {
+            if model.registered {
+                ToolbarItem(placement:.primaryAction) {
+                    Button(action:toggleTraffic) {
+                        Label("Трафик",systemImage:"sidebar.right").labelStyle(.titleAndIcon)
+                    }
+                    .accessibilityValue(layout.showTraffic ? "Панель открыта" : "Панель закрыта")
+                    .help(layout.showTraffic ? "Скрыть трафик по выходам" : "Показать трафик по выходам")
+                }
+            }
+        }
+    }
+
+    private var mainPane: some View {
         // The group list arrives after the window has opened. Measure the
         // unconstrained stack so AppKit can grow and shrink the content rect.
         ScrollView(.vertical) {
@@ -1020,7 +1095,7 @@ private struct ConnectionView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(width:372, height:min(layout.height, (NSScreen.main?.visibleFrame.height ?? 800) - 56))
+        .frame(width:372)
         .background(RadialGradient(colors:[tint.opacity(scheme == .dark ? 0.16 : 0.09),.clear],
                                    center:.center,startRadius:55,endRadius:208))
         .background(Color(nsColor:.controlBackgroundColor))

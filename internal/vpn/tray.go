@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,7 +14,7 @@ import (
 
 // Use each client's exported StatusNotifierItem menu, never screen coordinates,
 // cached numeric action IDs or VPN credentials.
-type Tray struct{ bus, menu string }
+type Tray struct{ bus, menu, exe string }
 type variant struct{ Data json.RawMessage }
 
 func busCall(dst any, args ...string) error {
@@ -42,36 +41,9 @@ func Find(exe string) (Tray, error) {
 	return find(exe, func(actual string) bool { return actual == exe })
 }
 
-// Match the exact system unit and the live tray binary to the same Debian
-// package. Do not guess by labels, PIDs saved on disk or a VPN brand.
 func FindForUnit(unit string) (Tray, error) {
-	if !regexp.MustCompile("^[A-Za-z0-9_][A-Za-z0-9_.@-]*[.]service$").MatchString(unit) {
-		return Tray{}, fmt.Errorf("неверное имя службы")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	read := func(cmd string, args ...string) (string, error) {
-		out, err := exec.CommandContext(ctx, cmd, args...).Output()
-		return strings.TrimSpace(string(out)), err
-	}
-	path, err := read("systemctl", "show", "--property=FragmentPath", "--value", "--", unit)
-	if err != nil || path != "/usr/lib/systemd/system/"+unit && path != "/lib/systemd/system/"+unit {
-		return Tray{}, fmt.Errorf("нет системного файла службы %s", unit)
-	}
-	owner, err := read("dpkg-query", "-S", path)
-	pkg, file, ok := strings.Cut(owner, ": ")
-	if err != nil || !ok || file != path || !regexp.MustCompile("^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$").MatchString(pkg) {
-		return Tray{}, fmt.Errorf("не удалось определить пакет %s", unit)
-	}
-	files, err := read("dpkg-query", "-L", pkg)
-	if err != nil {
-		return Tray{}, err
-	}
-	approved, err := packagePaths(files, path)
-	if err != nil {
-		return Tray{}, err
-	}
-	return find(unit, func(actual string) bool { return approved[actual] })
+	_, t, err := Discover(unit)
+	return t, err
 }
 
 func packagePaths(files, unit string) (map[string]bool, error) {
@@ -117,7 +89,7 @@ func find(exe string, matches func(string) bool) (Tray, error) {
 		if found.bus != "" {
 			return Tray{}, fmt.Errorf("несколько меню %s", exe)
 		}
-		found.bus = name
+		found.bus, found.exe = name, actual
 		if err := busCall(&found.menu, "get-property", name, "/"+path, "org.kde.StatusNotifierItem", "Menu"); err != nil {
 			return Tray{}, err
 		}

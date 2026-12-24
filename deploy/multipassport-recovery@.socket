@@ -1,0 +1,11 @@
+[Unit]
+Description=MultiPassport VPN recovery requests for UID %i
+
+[Socket]
+ListenStream=/run/multipassport-recovery-%i.sock
+SocketUser=%i
+SocketMode=0600
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

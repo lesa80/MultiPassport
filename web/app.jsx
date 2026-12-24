@@ -1,3 +1,4 @@
+import ManagedVPN,{managedLabel} from './ManagedVPN.jsx'
 import {exitStatus} from './exitStatus.mjs'
 import {SetupDrawer,ProfileReview,WizardSteps} from './SetupDrawer.jsx'
 import {ObservedPath} from './ObservedPath.jsx'
@@ -1163,7 +1164,7 @@ function App() {
             </Button>}
           </div>
         )}
-        {selected && !row && <ExitDetails key={selected.id} s={selected} {...{d,cfg,manual,reserve,patch,busy}}
+        {selected && !row && <ExitDetails key={selected.id} s={selected} refresh={refresh} {...{d,cfg,manual,reserve,patch,busy}}
           check={()=>checkExit(selected)} test={()=>openProbe(selected.id,selected.probe)}
           log={()=>openLog({outlet:selected.id,search:'',status:'all'})}
           vpn={action=>{S(null);vpn(selected,false,{id:selected.id,revision:d.revision,action})}} dirty={!!draft}/>}
@@ -1236,6 +1237,8 @@ function ExitList({d,cfg,manual,reserve,checkExit,pick,editOutlet}) {
         <button className="plain line" onClick={()=>pick(s)}><Glyph i={icon(s.id,e)}/><b>{label(s.id)}</b></button>
         <div className={up?'checkOK':'quiet'}><small className="exitCaption">Интерфейс</small>
           {up?device||'Активен':e.type==='vpn'?'Нет туннеля':'Недоступен'}
+          {d.desktopVPNs?.[s.id]&&d.desktopVPNs[s.id].phase!=='connected'&&<small>{managedLabel(d.desktopVPNs[s.id])}</small>}
+          {d.managedVPN?.id===s.id&&<small>{managedLabel(d.managedVPN)}</small>}
           {reserve?.id===s.id && <small>{reserve.switching?'Смена транспорта':reserve.reserve?'Резервный путь':'Основной путь'}</small>}</div>
         <span className={ready&&!changed?'checkOK':'quiet'}><small className="exitCaption">Маршрут</small>{route}
           {paused&&<small className="vpnError">В очереди пропускается до {time(paused)}</small>}</span>
@@ -1262,7 +1265,7 @@ function affectedExit(d,id) {
     (devices.length?' Соединения через этот выход · '+devices.map(c=>c.label).join(', ')+'.':'')
 }
 
-function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy}) {
+function ExitDetails({s,d,cfg,refresh,manual,reserve,patch,check,test,log,vpn,dirty,busy}) {
   const id=s.id, e=d.config.exits[id], label=useLabel()
   const isVPN=e.type==='vpn' && e.transport && !e.httpProxy
   const {last,pending,ready}=exitStatus(d,s,manual[id]), h=d.health?.states?.[id]
@@ -1270,9 +1273,14 @@ function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy
     .filter(r=>r.id===id).sort((a,b)=>b.time-a.time)
   const groups=Object.entries(d.config.groups).filter(([,ids])=>ids.some(k=>d.config.routing.chains[k]?.includes(id)))
   const active=(d.clients||[]).filter(c=>d.history.events.some(r=>!r.end && r.source===c.id && r.exit===id))
+  const managed=d.managedVPN?.id===id?d.managedVPN:d.desktopVPNs?.[id]
   const connect=s.error&&!s.attached
   return <div className="stack">
-    {s.error && <Alert color="orange">{s.error}</Alert>}
+    {managed&&<ManagedVPN key={id} m={managed} monitoring={d.config.health?.[id]?.autoReconnect} ready={ready} busy={dirty||busy} run={async action=>{
+      await api('managed-vpn',{id,action,revision:d.revision})
+      await refresh()
+    }}/>}
+    {s.error && (!managed||managed.phase==='connected') && <Alert color="orange">{s.error}</Alert>}
     {d.queuePaused?.[id]&&<Alert color="orange">Нет ответа через VPN. До {time(d.queuePaused[id])} новые соединения используют следующий разрешённый интерфейс, если он есть. Порядок очереди сохранён.</Alert>}
     <Facts items={[
       ['Фактический маршрут',<ObservedPath d={d} id={id}/>],['Интерфейс',s.devices?.join(', ')],['DNS',d.dns?.[id]?.join(', ')],
@@ -1286,16 +1294,16 @@ function ExitDetails({s,d,cfg,manual,reserve,patch,check,test,log,vpn,dirty,busy
       <Button variant="light" disabled={!ready||!(s.probe||e.probe)} loading={pending} onClick={check}>Проверить</Button>
       <Button variant="default" onClick={test}>Диагностика</Button>
       <Button variant="default" onClick={log}>Соединения</Button>
-      {(e.trayExecutable||e.gatewayClient)&&<Button leftSection={<Power size={14}/>} disabled={busy} color={connect?'blue':'red'} variant="light"
+      {!managed&&(e.trayExecutable||e.gatewayClient)&&<Button leftSection={<Power size={14}/>} disabled={busy} color={connect?'blue':'red'} variant="light"
         onClick={()=>vpn(connect?'connect':'disconnect')}>{connect?'Подключить':'Отключить'}</Button>}
     </div>
     {last&&!pending&&<div className="stack"><b>{probeMessage(last)}</b><span>{last.error||'Итог · HTTP '+last.status}</span><ProbeSteps event={last} details/></div>}
-    <details><summary>Контрольный сайт{isVPN?' и восстановление':''}</summary>
+    <section className="stack">
       <TextInput mt="sm" label="Адрес для проверки" value={cfg.exits[id].probe||''}
         onChange={ev=>patch({exits:{...cfg.exits,[id]:{...cfg.exits[id],probe:ev.target.value}}})}/>
-      {isVPN&&<HealthSettings id={id} cfg={cfg} patch={patch} Box={Box}/>}
+      {isVPN&&<HealthSettings managed={!!managed&&!managed.desktop} id={id} cfg={cfg} patch={patch} Box={Box}/>}
       {dirty&&<small>Изменения в черновике. Для проверки и применения закройте эту панель.</small>}
-    </details>
+    </section>
     {(isVPN||events.length>0)&&<details><summary>История восстановления · {events.length}</summary>
       {events.map((r,i)=><p className="healthEvent" key={i}>{new Date(r.time).toLocaleString('ru-RU')} · {({ready:'Маршрут',waiting:'Ожидание',probe:'Проверка сайта'})[r.state]||healthLabel(r.state)}<small>{r.message}</small></p>)}
       {!events.length&&<small>Изменений состояния пока нет</small>}

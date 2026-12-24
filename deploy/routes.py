@@ -36,7 +36,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--gateway", metavar="DNS", help="имя публичного шлюза NGate")
     parser.add_argument("--peer", metavar="IPv4", help="публичный IPv4 узла Amnezia")
     parser.add_argument("--sota", metavar="IPv4", help="локальный IPv4 туннеля SOTA для резерва Amnezia")
-    parser.add_argument("--vpn-start", action="store_true", help="запуск SOTA и Amnezia при входе в рабочий стол")
+    parser.add_argument("--vpn-start", action="store_true", help="запуск клиентов прежнего профиля при входе в рабочий стол")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="проверить без изменений (по умолчанию)")
     mode.add_argument("--apply", action="store_true", help="установить выбранные помощники")
@@ -221,7 +221,7 @@ def user(a: argparse.Namespace, argv: list[str]) -> None:
         if a.peer:
             print("Amnezia · маршрут UDP к", a.peer, "· резерв SOTA", a.sota or "выключен")
         if a.vpn_start:
-            print("Автозапуск · SOTA и Amnezia из настроенных подключений при входе в рабочий стол")
+            print("Автозапуск · проверенные приложения старого профиля при входе в рабочий стол")
         if files or json.loads(old) != cfg:
             print("Потребуется перезапуск работающего прокси")
         sys.stdout.flush()

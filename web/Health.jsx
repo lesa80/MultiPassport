@@ -4,7 +4,7 @@ import { NumberInput, Select, TextInput } from '@mantine/core'
 
 const states = {
   pending: 'Ожидание проверки', ok: 'DNS и HTTPS работают', partial: 'Сбой одного сайта',
-  inactive: 'Нет транспорта', failed: 'Нет ответа', recovering: 'Переподключение', switching:'Смена транспорта',
+  inactive: 'Нет транспорта', failed: 'Нет ответа', recovering: 'Переподключение', switching:'Смена транспорта', serviceRestart:'Перезапуск службы',
   cooldown: 'Пауза', blocked: 'Отложено', paused: 'Лимит попыток', recoveryError: 'Сбой восстановления',
 }
 const off = 'Выключено'
@@ -39,13 +39,13 @@ export function HealthLog({d,Box}){
       groups={[{id:'vpn',title:'По VPN',value:name},{id:'state',title:'По состоянию',value:r=>healthLabel(r.state)}]}/>
   </Box>
 }
-export function HealthSettings({cfg,patch,Box,id:only}) {
+export function HealthSettings({cfg,patch,Box,id:only,managed}) {
   const health=cfg.health || {}
   return <Box title="Проверка и восстановление VPN" css="healthSettings">
     <p className="info">Сервер проверяет DNS и HTTPS через сам VPN. Если основной сайт недоступен, проверяет второй через тот же туннель. Любой ответ HTTPS подтверждает связь.</p>
     {Object.entries(cfg.exits).filter(([id,e])=>id===only&&e.type==='vpn'&&e.transport&&!e.httpProxy).map(([id,e])=>{
       const name=cfg.routing.names[id], p=health[id]
-      const canRestart=!e.gatewayClient && (!!e.trayExecutable ||
+      const canRestart=!managed && !e.gatewayClient && (!!e.trayExecutable ||
         !!e.service && e.autoLink==='unit:'+e.service && !e.peer && !e.verifyPeerLog)
       function set(fields){
         const next={...health}
@@ -69,7 +69,7 @@ export function HealthSettings({cfg,patch,Box,id:only}) {
           {p.autoReconnect&&number('threshold','Сбоев подряд',2,10)}
           {p.autoReconnect&&number('cooldown','Пауза, с',60,86400)}
         </div>}
-        {p?.autoReconnect&&<small>Нужен запущенный клиент VPN с доступным меню в системном трее. До двух попыток за один сбой. Сервер не включает отключённый VPN и не прерывает работу зависимых туннелей.</small>}
+        {p?.autoReconnect&&<small>Проверки восстанавливают работающий VPN через его меню. До двух попыток за сбой с паузой между ними. Если разрешён перезапуск службы, он заменит вторую попытку. Для запуска закрытого приложения отдельно включите автозапуск. Зависимые туннели не прерываются.</small>}
       </div>
     })}
   </Box>

@@ -19,7 +19,7 @@ go build -ldflags="$update_flags" -buildvcs=false -trimpath -o "$bin/mpclient" .
 (cd macclient/capture && go build -buildvcs=false -trimpath -mod=readonly -o "$bin/mpcapture" .)
 clang -O2 -Wall -Werror -fobjc-arc -framework Foundation -framework SystemConfiguration macclient/Lease.m -o "$bin/mptun"
 clang -O2 -Wall -Werror -fobjc-arc -DMP_SERVICE -framework Foundation -framework SystemConfiguration macclient/Lease.m -o "$bin/mpservice"
-swiftc -target arm64-apple-macos15.0 -parse-as-library -O -module-cache-path "$PWD/build/SwiftCache" macclient/Client.swift macclient/InvitationScanner.swift macclient/TunnelService.swift macclient/ConnectionState.swift macclient/PanelLauncher.swift macclient/NetworkMonitor.swift macclient/GroupPreferences.swift macclient/TUNController.swift macclient/TUNPreferences.swift macclient/SessionRecords.swift -o "$bin/MultiPassportClient"
+swiftc -target arm64-apple-macos15.0 -parse-as-library -O -module-cache-path "$PWD/build/SwiftCache" macclient/Client.swift macclient/Traffic.swift macclient/OutletMonitor.swift macclient/OutletPanel.swift macclient/InvitationScanner.swift macclient/TunnelService.swift macclient/ConnectionState.swift macclient/PanelLauncher.swift macclient/NetworkMonitor.swift macclient/GroupPreferences.swift macclient/TUNController.swift macclient/TUNPreferences.swift macclient/SessionRecords.swift -o "$bin/MultiPassportClient"
 swiftc -target arm64-apple-macos15.0 -parse-as-library -O -module-cache-path "$PWD/build/SwiftCache" macclient/PanelLauncher.swift macclient/OpenPanel.swift -o "$bin/mpopen"
 if [[ -f "$contents/Resources/open-console.command" ]]; then unlink "$contents/Resources/open-console.command"; fi
 mkdir -p build/Client.iconset
@@ -36,7 +36,7 @@ cat > "$contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>MultiPassportClient</string>
 <key>CFBundleIconFile</key><string>MultiPassport.icns</string>
 <key>CFBundleShortVersionString</key><string>2.3.0</string>
-<key>CFBundleVersion</key><string>41</string>
+<key>CFBundleVersion</key><string>48</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSCameraUsageDescription</key><string>Сканирование одноразового QR-кода сервера MultiPassport.</string>
 <key>CFBundlePackageType</key><string>APPL</string>

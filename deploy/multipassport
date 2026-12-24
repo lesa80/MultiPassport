@@ -1,5 +1,13 @@
 #!/bin/sh
 case "${1:-}" in
+  allow-recovery|revoke-recovery)
+    [ "$(id -u)" != 0 ] && [ "$#" = 3 ] || { echo 'Укажите идентификатор выхода и точное имя службы от владельца профиля без sudo.' >&2; exit 1; }
+    uid=$(id -u)
+    /usr/bin/sudo /usr/bin/python3 -IB /usr/lib/multipassport/service_recovery.py "${1%-recovery}" "$uid" "$2" "$3" || exit 1
+    if [ "$1" = allow-recovery ]; then
+        exec /usr/bin/sudo /usr/bin/systemctl enable --now "multipassport-recovery@$uid.socket"
+    fi
+    exit 0 ;;
   enable-network)
     [ "$(id -u)" != 0 ] || { echo 'Запустите от владельца профиля без sudo.' >&2; exit 1; }
     exec /usr/bin/sudo /usr/bin/systemctl enable --now "multipassport-network@$(id -u).socket" ;;

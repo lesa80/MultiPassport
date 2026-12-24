@@ -15,6 +15,7 @@ import (
 )
 
 type event struct {
+	retried     int64               // replayed opening bytes on unsuccessful paths
 	AppIdentity *device.AppIdentity `json:"appIdentity,omitempty"`
 	Steps       []diagnostic.Step   `json:"steps,omitempty"`
 	Network     string              `json:"network,omitempty"`
@@ -41,6 +42,7 @@ type event struct {
 	TLSMS       int64    `json:"tlsMs,omitempty"`
 }
 type history struct {
+	windows    map[string]*trafficWindow
 	localFlows map[string]localEntry
 	totals     map[string]deviceTotals
 	sync.Mutex
@@ -85,6 +87,9 @@ func (h *history) finishLocked(e *event, err error) event {
 			}
 			h.totals[e.Source] = t
 		}
+	}
+	if t := h.windows[e.Source]; t != nil {
+		t.add(e, 1)
 	}
 	delete(h.active, e.ID)
 	h.recent = append(h.recent, *e)

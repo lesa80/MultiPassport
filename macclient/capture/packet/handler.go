@@ -37,7 +37,7 @@ type Handler struct {
 	Owner             func(string, string) device.Process
 	UDPOwner          func(string, string) device.Process
 	SystemDestination func(string, string) bool
-	SystemOwner       func(string, string) (device.Process, string)
+	SystemOwner       func(string, string, string) (device.Process, string)
 	Emit              func(any)
 }
 
@@ -240,7 +240,7 @@ func (h *Handler) accept(c net.Conn) {
 		sni, replay := InspectHello(c)
 		reason := "hello"
 		if sni != "" && net.JoinHostPort(sni, "443") == target {
-			owner, reason = h.SystemOwner(src, dst)
+			owner, reason = h.SystemOwner(src, dst, sni)
 			app = owner.Name
 			reader = replay
 		}

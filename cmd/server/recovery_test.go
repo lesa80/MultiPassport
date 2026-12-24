@@ -232,3 +232,35 @@ func TestRecoveryDNSDeadline(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteResponseInterruptsBothRecoveryLevels(t *testing.T) {
+	const id = "dynamic"
+	const url = "https://example.org"
+	m := recoveryMonitor{routes: make(map[string]*routeWatch)}
+	w := &routeWatch{probe: url, cancel: func() {}}
+	m.routes[id] = w
+	respond := func(exit string) {
+		m.verify(context.Background(), id, w, func(context.Context, string, string) (event, error) {
+			e := event{Status: 200}
+			e.Exit = exit
+			return e, nil
+		})
+	}
+	s := healthStatus{Checked: 1, Failures: 2, Attempts: 1, triedMenu: true, State: "failed"}
+	respond("other")
+	if m.breakStreak(id, url, &s) {
+		t.Fatal("foreign exit")
+	}
+	respond(id)
+	m.observe(context.Background(), map[string]routeSample{id: {waiting: "no socket", probe: url}}, time.Time{}, nil)
+	if m.breakStreak(id, url+"/new", &s) {
+		t.Fatal("wrong probe")
+	}
+	if !m.breakStreak(id, url, &s) || s.secondLevel() || s.Attempts != 0 || s.Failures != 0 {
+		t.Fatal(s)
+	}
+	now := time.Now().Add(time.Second)
+	if s.record(now, policyForTest, "failed", "gone") || s.Failures != 1 || m.breakStreak(id, url, &s) {
+		t.Fatal("old result reused", s)
+	}
+}

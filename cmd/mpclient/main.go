@@ -104,7 +104,7 @@ func run() error {
 			_, err = os.Stdout.Write(cert)
 		}
 		return err
-	case "policy", "sync", "status", "probe-server", "check", "serve", "panel", "ssh-stdio":
+	case "traffic", "policy", "sync", "status", "probe-server", "check", "serve", "panel", "ssh-stdio":
 	default:
 		return errors.New("mpclient [-dir каталог] [-listen 127.0.0.1:порт] init | public | pair | replace | updates сборка | catalog | paths | add | select ID | remove ID | probe-server адрес | status | check домен:порт | serve | panel | ssh-stdio внешний-порт")
 	}
@@ -131,6 +131,8 @@ func run() error {
 	}
 	out := json.NewEncoder(os.Stdout)
 	switch flag.Arg(0) {
+	case "traffic":
+		return c.WatchOutlets(ctx, func(s device.OutletSample) error { return out.Encode(s) })
 	case "ssh-stdio":
 		if flag.NArg() != 2 {
 			return errors.New("укажите внешний порт SSH сервера")

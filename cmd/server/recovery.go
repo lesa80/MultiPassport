@@ -94,6 +94,7 @@ type recoveryStatus struct {
 type routeWatch struct {
 	recoveryStatus
 	identity, probe string
+	lastResponse    int64
 	down            time.Time
 	cancel          context.CancelFunc
 }
@@ -255,6 +256,11 @@ func (m *recoveryMonitor) observe(ctx context.Context, samples map[string]routeS
 		}
 		now := time.Now()
 		w := &routeWatch{identity: s.identity, probe: s.probe, recoveryStatus: recoveryStatus{Since: now.UnixMilli(), Waiting: s.waiting}}
+		if old != nil && old.probe == s.probe {
+			// A gateway can disappear between two scheduled health samples.
+			// Keep only evidence of a response, never report an old route as live.
+			w.lastResponse = old.lastResponse
+		}
 		m.routes[id] = w
 		if s.waiting != "" {
 			w.down = now
@@ -334,6 +340,9 @@ func (m *recoveryMonitor) verify(ctx context.Context, id string, w *routeWatch, 
 		m.logChange(id, "probe", fmt.Sprintf("%s · %d мс после подтверждения", message, time.Now().UnixMilli()-w.Since))
 		w.Pending = again
 		w.Result = &result
+		if result.Exit == id && result.Error == "" && result.Status >= 100 && result.Status < 600 {
+			w.lastResponse = time.Now().UnixMilli()
+		}
 		m.Unlock()
 		if !again {
 			return

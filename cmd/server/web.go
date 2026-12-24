@@ -37,6 +37,7 @@ type console struct {
 	sshSocket   string
 	clients     *registry
 	sites       siteChecks
+	desktop     desktopMonitor
 	health      healthMonitor
 	queueHealth exits.QueueHealth
 	trial       *exits.Config
@@ -185,6 +186,9 @@ func (c *console) configureDraft(ch *changes) (exits.Config, error) {
 	cfg.Rules = ch.Rules
 	cfg.TimeoutSeconds = ch.Timeout
 	if ch.Health != nil {
+		if b := managedRegistration(c.cfg); b.ID != "" && ch.Health[b.ID].AutoReconnect {
+			return exits.Config{}, errors.New("Переподключением управляет служба входа VPN")
+		}
 		cfg.Health = ch.Health
 	}
 	for id, raw := range ch.Probes {
@@ -427,6 +431,29 @@ func (c *console) manage(ctx context.Context, id, action string, apply bool, rev
 		return c.requestReturn(cfg, id, apply)
 	}
 	e := cfg.Exits[id]
+	if action == "launch" {
+		// Compatibility with explicitly enabled, older graphical-login units.
+		// The portable legacy path is only a filter, never a command.
+		if e.Type != "vpn" || e.GatewayClient != "" || e.TrayExecutable == "" || e.Service == "" || e.Transport == "" || e.AutoLink != "" || managedRegistration(cfg).Unit == e.Service {
+			return "", errors.New("нет привязки рабочего стола")
+		}
+		app, err := vpn.Legacy(e.Service, e.TrayExecutable)
+		if err != nil {
+			return "", err
+		}
+		if err = cfg.Preflight(ctx, id); err != nil {
+			return "", err
+		}
+		if apply && !app.Running() {
+			if err = e.WaitDisconnected(); err != nil {
+				return "", err
+			}
+			if err = app.Start(); err != nil {
+				return "", err
+			}
+		}
+		return "Клиент рабочего стола проверен", nil
+	}
 	exe := e.TrayExecutable
 	if exe == "" {
 		exe = e.GatewayClient
@@ -535,6 +562,10 @@ func (c *console) panel(w http.ResponseWriter, r *http.Request, actor registrati
 			if err == nil {
 				state["sshReturn"] = c.sshStatus(r.Context())
 				state["recovery"] = c.recovery.snapshot()
+				state["desktopVPNs"] = c.desktopSnapshot(c.config())
+				if m := managedRegistration(c.config()).send(r.Context(), "status"); m != nil {
+					state["managedVPN"] = m
+				}
 			}
 		} else {
 			state = c.readerState(actor)
@@ -591,6 +622,11 @@ func (c *console) panel(w http.ResponseWriter, r *http.Request, actor registrati
 			} else {
 				out, err = c.change(ch)
 			}
+		}
+	case "POST /api/managed-vpn":
+		var q struct{ ID, Action, Revision string }
+		if err = decode(w, r, &q); err == nil {
+			out, err = c.managedCommand(r.Context(), q.ID, q.Action, q.Revision)
 		}
 	case "POST /api/vpn":
 		var q struct {

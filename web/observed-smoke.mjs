@@ -17,10 +17,27 @@ try{
  page.setDefaultTimeout(4500)
  const errors=[]
  let draft
+ const actions=[]
  page.on('pageerror',e=>errors.push(e.message))
  await page.route('**/*',r=>{
    const path=new URL(r.request().url()).pathname
    if(path==='/api/state')return r.fulfill({json:state})
+   if(path==='/api/managed-vpn'){
+     const q=r.request().postDataJSON()
+     actions.push(q)
+     if(state.desktopVPNs?.[q.id]){
+       const m=state.desktopVPNs[q.id]
+       if(q.action==='enable')m.auto=true
+       if(['allowService','skipService'].includes(q.action))m.serviceRecovery=q.action==='allowService'
+       if(q.action==='disconnect')Object.assign(m,{phase:'idle',wanted:false,running:false,paused:true})
+       if(q.action==='connect')Object.assign(m,{phase:'connected',wanted:true,running:true,paused:false})
+       return r.fulfill({json:m})
+     }
+     if(q.action==='disable') state.managedVPN.auto=false
+     if(q.action==='disconnect') Object.assign(state.managedVPN,{phase:'idle',wanted:false,running:false})
+     if(q.action==='connect') Object.assign(state.managedVPN,{phase:'auth',wanted:true,running:true})
+     return r.fulfill({json:state.managedVPN})
+   }
    if(path==='/api/config'){
      draft=r.request().postDataJSON()
      return r.fulfill({json:{revision:'checked'}})
@@ -72,9 +89,58 @@ try{
  state.recovery.events=[{id:'one',state:'ready',time:200,message:'Маршрут подтверждён · ожидание 350 мс'}]
  await link.getByText('HTTP 200',{exact:true}).waitFor()
  assert.match(await link.innerText(),/Готов/)
+ state.managedVPN={id:'one',phase:'connected',running:true,auto:true,wanted:true}
+ await link.getByText('Туннель создан').waitFor()
  await link.getByRole('button',{name:'Сервис',exact:true}).click()
+ const managed=dialog.locator('[aria-label="Вход в VPN"]')
+ await managed.getByRole('switch').click()
+ await managed.getByText('Текущее соединение',{exact:false}).waitFor()
+ await managed.getByRole('button',{name:'Отключить',exact:true}).click()
+ assert.equal(actions.length,1)
+ await managed.getByRole('button',{name:'Подтвердить остановку'}).click()
+ await managed.getByRole('button',{name:'Подключить',exact:true}).click()
+ await managed.getByText('Вход · проверьте телефон').waitFor()
+ assert.deepEqual(actions,['disable','disconnect','connect'].map(action=>({id:'one',action,revision:'rev'})))
  await dialog.getByText(/История восстановления/).click()
  await dialog.getByText(/ожидание 350 мс/).waitFor()
+ await page.reload()
+ delete state.managedVPN
+ state.desktopVPNs={one:{id:'one',desktop:true,phase:'connected',auto:false,running:true,wanted:true}}
+ await page.reload()
+ await link.getByRole('button',{name:'Сервис',exact:true}).click()
+ await managed.getByText(/Меню приложения/).waitFor()
+ await managed.getByRole('switch').click()
+ await managed.getByText(/Клиент запустится/).waitFor()
+ await managed.getByRole('button',{name:'Переподключить'}).click()
+ await managed.getByRole('button',{name:'Отмена'}).click()
+ assert.equal(actions.length,4)
+ await managed.getByRole('button',{name:'Переподключить'}).click()
+ await managed.getByRole('button',{name:'Подтвердить переподключение'}).click()
+ await managed.getByRole('button',{name:'Отключить',exact:true}).click()
+ await managed.getByRole('button',{name:'Подтвердить остановку'}).click()
+ await managed.getByText(/После ручной остановки/).waitFor()
+ await managed.getByRole('button',{name:'Подключить',exact:true}).click()
+ await managed.getByRole('button',{name:'Переподключить'}).waitFor()
+ assert.deepEqual(actions.slice(3),['enable','reconnect','disconnect','connect'].map(action=>({id:'one',action,revision:'rev'})))
+ await page.reload()
+ state.desktopVPNs.one.serviceAllowed=true
+ state.desktopVPNs.one.serviceRecovery=true
+ state.desktopVPNs.one.unit='one.service'
+ state.config.health={one:{interval:30,threshold:3,cooldown:300,autoReconnect:true,confirmURL:'https://example.org'}}
+ state.health={states:{},events:[]}
+ await page.reload()
+ await link.getByRole('button',{name:'Сервис',exact:true}).click()
+ const level=managed.getByRole('switch',{name:'Перезапуск службы при повторном сбое'})
+ await level.waitFor({state:'attached'})
+ assert.ok(await level.isChecked())
+ await managed.getByRole('button',{name:'Проверить разрешение'}).click()
+ await managed.getByText('Служба доступна для перезапуска').waitFor()
+ assert.equal(actions.at(-1).action,'checkService')
+ await level.click()
+ await page.waitForFunction(()=>!document.querySelectorAll('[aria-label="Вход в VPN"] input')[1].checked)
+ await level.click()
+ await page.waitForFunction(()=>document.querySelectorAll('[aria-label="Вход в VPN"] input')[1].checked)
+ assert.deepEqual(actions.slice(-2).map(a=>a.action),['skipService','allowService'])
  await page.reload()
  await page.setViewportSize({width:375,height:830})
  await row.waitFor()
