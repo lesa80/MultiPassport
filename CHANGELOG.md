@@ -1,5 +1,11 @@
 # Changes
 
+## 2.3.0 · macOS Preview 48
+
+- Show current download and upload speeds and session totals for the full tunnel.
+- Open the Traffic panel to see usage by exit with server 2.3.0-rc.9. Turning collection off stops server summaries and resets the per-exit totals.
+- Handle HTTPS connections from system services used by Software Update and the App Store, including background downloads from supported Apple update hosts.
+
 ## 2.3.0-rc.9 · Server release candidate
 
 - Start and reconnect supported desktop VPNs from the web panel. The server matches the application to its system service and respects a manual pause.

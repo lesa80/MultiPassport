@@ -31,10 +31,14 @@ struct TUNReport: Decodable {
 }
 
 @MainActor final class TUNController: ObservableObject {
+    let traffic = TunnelTraffic()
+    let outlets = OutletMonitor()
     typealias Phase = ConnectionPhase
     @Published private(set) var phase: Phase = .off {
         didSet {
             if oldValue != phase {
+                if oldValue == .connected { traffic.end(); outlets.setActive(false) }
+                if phase == .connected { traffic.begin(device:device); outlets.setActive(!device.isEmpty) }
                 Logger(subsystem:"local.multipassport.client2", category:"session")
                     .notice("TUN \(String(describing: self.phase), privacy: .public)")
             }
@@ -88,6 +92,7 @@ struct TUNReport: Decodable {
             root.appendingPathComponent("MultiPassport2.servers").appendingPathComponent(id)
         switches = GroupPreferences(directory:dir)
         guard changed else { return }
+        traffic.clear()
         cancelPlan()
         preferences.disconnect()
         binding = ""
@@ -506,7 +511,7 @@ struct TUNReport: Decodable {
                 deadline = Date().addingTimeInterval(msg["delay"] as? Double ?? 3)
             case "flow":
                 if let flow = msg["data"] as? [String: Any], let code = flow["systemCheck"] as? String,
-                   ["hello", "tuple", "socket", "channel", "timeout"].contains(code) {
+                   ["hello", "tuple", "socket", "channel", "timeout", "policy"].contains(code) {
                     Logger(subsystem: "local.multipassport.client2", category: "capture")
                         .notice("Проверка системного HTTPS не пройдена (\(code, privacy: .public))")
                 }

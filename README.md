@@ -25,7 +25,7 @@ The web panel and client apps are in Russian. Choose the server package and a cl
 | Component | Requirements | Download |
 | --- | --- | --- |
 | Linux server | Ubuntu or Pop!_OS 22.04+, amd64 or arm64 | [Server 2.3.0-rc.9 · DEB](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.9) |
-| [macOS](macclient/README.md) | macOS 15+, Apple silicon | [Preview 41 · PKG](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-41) |
+| [macOS](macclient/README.md) | macOS 15+, Apple silicon | [Preview 48 · PKG](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-48) |
 | [Android](android/README.md) | Android 10+, ARM64 | [Build 20 · APK](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-20) |
 | [Windows](desktop/README.md) | Windows 10 or 11, x64 | [Preview 6 · PowerShell installer](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-6) |
 
@@ -39,10 +39,11 @@ The Mac preview lacks Apple Developer ID signing and notarization. macOS may blo
 
 ## Recent releases
 
-The source tree targets server 2.3.0, macOS build 41 and Android build 20. Windows x64 is at Preview 6.
+The source tree targets server 2.3.0, macOS build 48 and Android build 20. Windows x64 is at Preview 6.
 
 - **Server 2.3.0-rc.9** adds VPN startup and recovery controls, an optional service restart after a failed reconnect, and per-exit traffic statistics.
-- **macOS 41, Android 20 and Windows Preview 6** show the active server address and check direct routes when the full tunnel starts or reconnects.
+- **macOS Preview 48** shows session traffic and per-exit speeds with server rc.9 and improves support for Apple software downloads over the tunnel.
+- **Android 20 and Windows Preview 6** show the active server address and check direct routes when the full tunnel starts or reconnects.
 - **Server 2.3.0-rc.7 and companion clients** let you drag queue entries or use the row menu to reorder, disable and restore them.
 
 [Full changelog](CHANGELOG.md) · [All releases](https://github.com/lesa80/MultiPassport/releases)

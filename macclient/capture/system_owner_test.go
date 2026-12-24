@@ -17,7 +17,7 @@ func TestSystemHTTPSQuery(t *testing.T) {
 	} {
 		var out bytes.Buffer
 		ch := newOwnerChannel(strings.NewReader("{\"id\":87,\"name\":\"stale\"}\n{\"id\":1,\"name\":\"Install\"}\n"), &out)
-		app, reason := ch.systemOwner(tt.src, tt.dst)
+		app, reason := ch.systemOwner(tt.src, tt.dst, "example.org")
 		if app.Name != "Install" || reason != "" {
 			t.Fatal(app, reason)
 		}
@@ -32,12 +32,12 @@ func TestSystemHTTPSClosed(t *testing.T) {
 	src, dst := "198.18.0.1:52285", "198.18.135.47:443"
 	for _, bad := range []string{"", "{}\n", "{\"id\":2,\"name\":\"other\"}\n", "{\"id\":1,\"name\":\"/bin/example\"}\n", "{\"id\":1,\"name\":\"\"}\n"} {
 		ch := newOwnerChannel(strings.NewReader(bad), &bytes.Buffer{})
-		if app, _ := ch.systemOwner(src, dst); app.Name != "" {
+		if app, _ := ch.systemOwner(src, dst, "example.org"); app.Name != "" {
 			t.Fatal(app)
 		}
 	}
 	var missing *ownerChannel
-	if app, _ := missing.systemOwner(src, dst); app.Name != "" {
+	if app, _ := missing.systemOwner(src, dst, "example.org"); app.Name != "" {
 		t.Fatal(app)
 	}
 	for _, bad := range []string{"127.0.0.1:443", "198.18.0.2:443", "198.18.255.255:443", "198.18.135.47:80", "[fd4d:5054:3200::4]:443"} {
@@ -56,6 +56,23 @@ func TestSystemHTTPSClosed(t *testing.T) {
 	for _, bad := range []string{dst, "example.org:80", "example.org:8443", "1.1.1.1:443", "[2001:db8::1]:443"} {
 		if systemDestination(bad, dst) {
 			t.Fatal(bad)
+		}
+	}
+}
+
+func TestSystemDownloadScope(t *testing.T) {
+	for host, allowed := range map[string]bool{
+		"updates.cdn-apple.com":             true,
+		"swcdn.apple.com":                   true,
+		"swdownload.apple.com":              true,
+		"updates.cdn-apple.com.example.org": false,
+		"example.org":                       false,
+		"":                                  false,
+	} {
+		ch := newOwnerChannel(strings.NewReader(`{"id":1,"name":"nsurlsessiond"}`), &bytes.Buffer{})
+		app, why := ch.systemOwner("198.18.0.1:52285", "198.18.135.47:443", host)
+		if allowed && (app.Name != "nsurlsessiond" || why != "") || !allowed && (app.Name != "" || why != "policy") {
+			t.Errorf("%q: owner=%q reason=%q", host, app.Name, why)
 		}
 	}
 }

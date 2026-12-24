@@ -74,7 +74,7 @@ func newOwnerChannel(r io.Reader, w io.Writer) *ownerChannel {
 	return ch
 }
 
-func (ch *ownerChannel) systemOwner(src, dst string) (device.Process, string) {
+func (ch *ownerChannel) systemOwner(src, dst, verifiedSNI string) (device.Process, string) {
 	started := time.Now()
 	req, ok := ownerTuple(src, dst)
 	if !ok {
@@ -107,6 +107,16 @@ func (ch *ownerChannel) systemOwner(src, dst string) (device.Process, string) {
 			}
 			if !device.AppName.MatchString(reply.Name) || reply.Name == "." || reply.Name == ".." {
 				return device.Process{}, "socket"
+			}
+			// The system download daemon is shared. Only admit Apple update
+			// downloads after the packet handler matched SNI to the DNS mapping.
+			// A successful check still goes through the user's routing rules.
+			if reply.Name == "nsurlsessiond" {
+				switch verifiedSNI {
+				case "updates.cdn-apple.com", "swcdn.apple.com", "swdownload.apple.com":
+				default:
+					return device.Process{}, "policy"
+				}
 			}
 			return device.Process{Name: reply.Name, Identity: device.SignedApp(reply.PID, started)}, ""
 		case <-timer.C:
