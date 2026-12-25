@@ -55,6 +55,9 @@ func (e enrollment) localGrant(r device.LocalReport) (grant, bool) {
 		}
 	}
 	g, ok := e.selectProcess(r.Target, r.App, r.Network, r.Identity)
+	if g.DirectStep != nil {
+		g.LocalInterface = g.DirectStep.Interface
+	}
 	if !ok || g.LocalInterface == "" {
 		return grant{}, false
 	}

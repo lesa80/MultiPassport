@@ -6,7 +6,7 @@ param(
     [string]$SourceDirectory
 )
 $ErrorActionPreference = 'Stop'
-$Release = 'windows-v2.3.0-6'
+$Release = 'windows-v2.3.0-7'
 $Base = "https://github.com/lesa80/MultiPassport/releases/download/$Release"
 $Hashes = [ordered]@{
     'MultiPassport.exe' = '@EXE@'
@@ -50,6 +50,8 @@ try {
     $Shortcut = $Shell.CreateShortcut($Link)
     $Known = @(
         $Exe
+        (Join-Path $Root 'windows-v2.3.0-6\MultiPassport.exe')
+        (Join-Path $Root 'windows-v2.3.0-5\MultiPassport.exe')
         (Join-Path $Root 'windows-v2.3.0-4\MultiPassport.exe')
         (Join-Path $Root 'windows-v2.3.0-4-local1\MultiPassport.exe')
         (Join-Path $Root 'windows-v2.3.0-1\MultiPassport.exe')

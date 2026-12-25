@@ -563,8 +563,11 @@ func (c *console) panel(w http.ResponseWriter, r *http.Request, actor registrati
 				state["sshReturn"] = c.sshStatus(r.Context())
 				state["recovery"] = c.recovery.snapshot()
 				state["desktopVPNs"] = c.desktopSnapshot(c.config())
-				if m := managedRegistration(c.config()).send(r.Context(), "status"); m != nil {
-					state["managedVPN"] = m
+				cfg, binding := c.config(), localManagedProfile()
+				if binding.routeDisabled(cfg) {
+					state["managedRouteDisabled"] = binding.ID
+				} else if binding.matches(cfg) {
+					state["managedVPN"] = binding.send(r.Context(), "status")
 				}
 			}
 		} else {

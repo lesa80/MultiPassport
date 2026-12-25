@@ -1,5 +1,11 @@
 # Changes
 
+## 2.3.0-rc.10 · Server, macOS Preview 49, Android 21 and Windows Preview 7
+
+- Order the direct device step alongside server connections in rules and rule groups. DNS follows each attempt, including on networks outside the office. Only connection setup errors advance the order.
+- Older clients skip the device step in mixed orders. Existing direct-only and server-only rules retain their behavior.
+- Request a new sign-in from the web panel when a managed VPN is waiting for confirmation. Android adds session counters and a swipeable traffic view by exit.
+
 ## 2.3.0 · macOS Preview 48
 
 - Show current download and upload speeds and session totals for the full tunnel.

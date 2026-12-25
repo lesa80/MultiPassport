@@ -5,6 +5,7 @@ import (
 	"multipassport.local/v2/internal/device"
 	"multipassport.local/v2/internal/exits"
 	"net"
+	"slices"
 	"strings"
 )
 
@@ -50,6 +51,12 @@ func (c *console) previewQueue(q queuePreview) (queueResult, error) {
 		return queueResult{"Напрямую с устройства", []string{"@" + t.LocalInterface}}, nil
 	}
 	out.Order = append([]string{t.Via}, t.FallbackGroups...)
+	if step := t.DirectStep; step != nil {
+		if t.Via == "" {
+			out.Order = nil
+		}
+		out.Order = slices.Insert(out.Order, step.Position-1, "@"+step.Interface)
+	}
 	if !t.fallback && !t.inheritQueue {
 		out.Source = "Явное правило"
 		return out, nil

@@ -11,13 +11,18 @@ func TestManagedBinding(t *testing.T) {
 	b := managedBinding{"edge", "tunnel.service", "8.8.8.8", 443}
 	c := exits.Config{Exits: map[string]exits.Exit{"net": {Type: "physical"}, "edge": {Type: "vpn", AutoLink: "unit:tunnel.service", Service: "tunnel.service", Transport: "net"}},
 		SystemRoutes: []exits.SystemRoute{{Kind: "gateway", Auto: true, Exit: "edge"}}}
-	if !b.matches(c) {
+	if !b.matches(c) || b.routeDisabled(c) {
 		t.Fatal("valid")
 	}
 	c.SystemRoutes[0].Disabled = true
-	if b.matches(c) {
+	if b.matches(c) || !b.routeDisabled(c) {
 		t.Fatal("disabled")
 	}
+	c.SystemRoutes[0].Auto = false
+	if b.routeDisabled(c) {
+		t.Fatal("manual route")
+	}
+	c.SystemRoutes[0].Auto = true
 	c.SystemRoutes[0].Disabled = false
 	b.Unit = "other.service"
 	if b.matches(c) {

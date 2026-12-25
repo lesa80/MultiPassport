@@ -145,6 +145,26 @@ try{
  await page.setViewportSize({width:375,height:830})
  await row.waitFor()
  assert.ok(await row.evaluate(e=>e.scrollWidth<=e.clientWidth+1))
+ delete state.desktopVPNs
+ state.managedRouteDisabled='one'
+ await page.reload()
+ await page.getByText(/Выключен прямой маршрут/).waitFor()
+ assert.equal(await page.getByRole('button',{name:'Запросить вход'}).count(),0)
+ delete state.managedRouteDisabled
+ state.managedVPN={id:'one',phase:'blocked',running:false,wanted:false,auto:true,retryAt:Date.now()/1000+60}
+ const before=actions.length
+ await page.reload()
+ const request=page.getByRole('button',{name:'Запросить вход'})
+ await request.waitFor()
+ assert.ok(await request.isDisabled())
+ state.managedVPN.retryAt=0
+ await page.reload()
+ await request.waitFor()
+ assert.equal(actions.length,before)
+ await request.click()
+ await page.getByText(/Подтвердите вход на телефоне/).waitFor()
+ assert.deepEqual(actions.slice(before),[{id:'one',action:'connect',revision:'rev'}])
+ assert.equal(await request.count(),0)
  assert.deepEqual(errors,[])
  console.log('OK: active route, unknown parent, promote manual binding, transport preview, live recovery, narrow layout')
 }finally{await browser.close()}

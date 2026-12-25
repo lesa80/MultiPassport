@@ -11,19 +11,20 @@ import (
 
 // Automatic selection is opt-in. Explicit queues keep their original meaning.
 type Rule struct {
-	RuleGroup      string           `json:"ruleGroup,omitempty"`
-	LocalInterface string           `json:"localInterface,omitempty"`
-	AppMatch       *device.AppMatch `json:"appMatch,omitempty"`
-	Protocol       string           `json:"protocol,omitempty"`
-	Device         string           `json:"device,omitempty"`
-	App            string           `json:"app,omitempty"`
-	Private        bool             `json:"private,omitempty"` // Legacy config only. The device owns this permission.
-	Name           string           `json:"name"`
-	Match          string           `json:"match"`
-	Port           int              `json:"port"`
-	Via            string           `json:"via"`
-	FallbackGroups []string         `json:"fallbackGroups,omitempty"`
-	Disabled       bool             `json:"disabled,omitempty"`
+	RuleGroup      string             `json:"ruleGroup,omitempty"`
+	DirectStep     *device.DirectStep `json:"directStep,omitempty"`
+	LocalInterface string             `json:"localInterface,omitempty"`
+	AppMatch       *device.AppMatch   `json:"appMatch,omitempty"`
+	Protocol       string             `json:"protocol,omitempty"`
+	Device         string             `json:"device,omitempty"`
+	App            string             `json:"app,omitempty"`
+	Private        bool               `json:"private,omitempty"` // Legacy config only. The device owns this permission.
+	Name           string             `json:"name"`
+	Match          string             `json:"match"`
+	Port           int                `json:"port"`
+	Via            string             `json:"via"`
+	FallbackGroups []string           `json:"fallbackGroups,omitempty"`
+	Disabled       bool               `json:"disabled,omitempty"`
 }
 
 // "auto" is reserved and cannot collide with a real group or exit.
@@ -78,6 +79,9 @@ func (c Config) validateRules() error {
 		}
 		prefix, prefixErr := netip.ParsePrefix(m)
 		validVia := c.Exits[r.Via].Type != "" || c.Groups[r.Via] != nil
+		if r.DirectStep != nil && (!r.DirectStep.Valid(len(r.FallbackGroups)+1) || r.LocalInterface != "" || c.Groups[r.Via] == nil || r.UsesDefaultQueue()) {
+			return fmt.Errorf("правило %d — проверьте позицию «Без прокси» и подключения сервера", i+1)
+		}
 		if r.LocalInterface != "" {
 			if !device.ValidLocalInterface(r.LocalInterface) || r.Via != "" || len(r.FallbackGroups) != 0 {
 				return fmt.Errorf("правило %d — выберите интерфейс устройства без серверных групп", i+1)
@@ -203,7 +207,7 @@ func (r Rule) Target() device.Target {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		host = ip.String()
 	}
-	return device.Target{LocalInterface: r.LocalInterface, AppMatch: r.AppMatch, Protocol: r.Protocol, Address: net.JoinHostPort(host, fmt.Sprint(r.Port)), Rule: label}
+	return device.Target{DirectStep: r.DirectStep, DirectLast: r.DirectStep != nil && r.DirectStep.Position == len(r.FallbackGroups)+2, LocalInterface: r.LocalInterface, AppMatch: r.AppMatch, Protocol: r.Protocol, Address: net.JoinHostPort(host, fmt.Sprint(r.Port)), Rule: label}
 }
 
 // Build a copy so neither the saved order nor concurrent readers are affected.

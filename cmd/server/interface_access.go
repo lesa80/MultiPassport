@@ -54,10 +54,20 @@ func (e enrollment) restrict(t *grant) {
 			})
 		}
 	} else {
-		for _, id := range append([]string{t.Via}, t.FallbackGroups...) {
+		before := 0
+		for i, id := range append([]string{t.Via}, t.FallbackGroups...) {
 			if a.permits(id) {
+				if t.DirectStep != nil && i < t.DirectStep.Position-1 {
+					before++
+				}
 				order = append(order, id)
 			}
+		}
+		if t.DirectStep != nil {
+			step := *t.DirectStep
+			step.Position = before + 1
+			t.DirectStep = &step
+			t.DirectLast = before == len(order)
 		}
 	}
 	t.Via, t.FallbackGroups = "", nil

@@ -29,7 +29,7 @@ func (s Session) familyKey(selection groupSelection) familyEntry {
 func (c *FamilyCache) remember(host string, s Session, selection groupSelection, now time.Time) {
 	off := s.disabled(selection)
 	for _, t := range s.Targets {
-		if t.MatchesHost(host) || t.AppOnly() && (t.LocalInterface != "" || slices.Contains(off, t.Primary)) {
+		if t.MatchesHost(host) || t.AppOnly() && (t.LocalInterface != "" || t.DirectStep != nil || slices.Contains(off, t.Primary)) {
 			return
 		}
 	}

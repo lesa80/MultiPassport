@@ -1,4 +1,4 @@
-import ManagedVPN,{managedLabel} from './ManagedVPN.jsx'
+import ManagedVPN,{managedLabel,LoginRequest} from './ManagedVPN.jsx'
 import {exitStatus} from './exitStatus.mjs'
 import {SetupDrawer,ProfileReview,WizardSteps} from './SetupDrawer.jsx'
 import {ObservedPath} from './ObservedPath.jsx'
@@ -1069,6 +1069,14 @@ function App() {
               {error || note}
             </Alert>
           )}
+          {['diagram','connections'].includes(page) && (d.managedRouteDisabled || d.managedVPN) &&
+            <LoginRequest key={d.managedRouteDisabled||d.managedVPN.id} m={d.managedVPN}
+              routeOff={!!d.managedRouteDisabled} name={label(d.managedRouteDisabled||d.managedVPN.id)}
+              locked={!!(busy||error||draft||routeDraft||d.network?.confirmation)}
+              run={async ()=>{
+                await api('managed-vpn',{id:d.managedVPN.id,action:'connect',revision:d.revision})
+                await refresh(true)
+              }}/> }
           {content()}
         </article>
       </main>

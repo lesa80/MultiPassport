@@ -422,6 +422,8 @@ class TunnelService : VpnService() {
                     show(Phase.UP, net.label, info)
                     monitor.connected()
                     val probes = ProbeSchedule(elapsedRealtime())
+                    TrafficFeed.load(this@TunnelService)
+                    val traffic = launch { TrafficFeed.watch(e) }
                     val panel = launch {
                         for (request in Client.openPanel) {
                             try {
@@ -464,6 +466,7 @@ class TunnelService : VpnService() {
                         }
                     } finally {
                         e.cancel()
+                        traffic.cancel()
                         panel.cancel()
                     }
                 }

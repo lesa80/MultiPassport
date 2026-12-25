@@ -46,3 +46,17 @@ test('transport changes preserve connection IDs, support failover and prevent lo
   assert.throws(()=>connectionEdit(cfg,'vpn',{name:'VPN',steps:['lan','tunnel','tunnel']},d))
   assert.throws(()=>connectionEdit(cfg,'default',null,d))
 })
+
+import {groupOrder,routeFields,explicitPath} from './ruleGroups.mjs'
+test('mixed order survives group changes and removal without merging different paths',()=>{
+  for(const ids of [['@device','vpn'],['vpn','@device'],['vpn','@device','default']]){
+    const fields=routeFields(ids,'wifi')
+    const next=saveGroup(cfg,'sites',{name:'Sites',...fields},new Set([0,2]))
+    const [r]=next.rules
+    assert.deepEqual(groupOrder(r),ids)
+    assert.equal(explicitPath(r,cfg.routing.names),ids.map(k=>k==='@device'?'Без прокси · Wi-Fi':cfg.routing.names[k]).join(' → '))
+    assert.deepEqual(groupOrder(saveGroup({...cfg,...next},'sites',null).rules[0]),ids)
+    assert.equal(saveGroup({...cfg,...next},'sites',{name:'Sites',via:'auto'}).rules[0].directStep,undefined)
+    assert.equal(ruleRows([r,{...next.rules[2],directStep:{...r.directStep,interface:'ethernet'}}]).length,2)
+  }
+})

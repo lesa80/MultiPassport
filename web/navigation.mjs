@@ -1,3 +1,4 @@
+import { explicitPath } from './ruleGroups.mjs'
 import { matchesIdentity } from './appRules.mjs'
 import { ruleRows, ruleTitle } from './conditions.mjs'
 import { trafficStatus, matchesTraffic } from './diagram.mjs'
@@ -77,7 +78,7 @@ export function changeList(before,after,clients=[]) {
   const describe=(r,cfg=after)=>{
     const scope=r.device?clients?.find(c=>c.id===r.device)?.label||r.device:'Все устройства'
     const path=r.localInterface?'Напрямую с устройства · '+({wifi:'Wi-Fi',ethernet:'Ethernet',auto:'Авто'})[r.localInterface]:
-      r.via==='auto'?'Общая очередь':[r.via,...(r.fallbackGroups||[])].filter(Boolean).map(k=>cfg.routing.names[k]||k).join(' → ')
+      r.via==='auto'?'Общая очередь':explicitPath(r,cfg.routing.names)
     return [ruleTitle(r),scope,path].filter(Boolean).join(' · ')
   }
   // The editor represents a domain and its wildcard as one row. Only combine
