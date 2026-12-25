@@ -15,11 +15,12 @@ import (
 // RuleGroup is an editable route shared within one rule scope. The flattened
 // fields on each rule remain the contract for matchers and existing clients.
 type RuleGroup struct {
-	Name           string   `json:"name"`
-	Device         string   `json:"device,omitempty"`
-	Via            string   `json:"via"`
-	FallbackGroups []string `json:"fallbackGroups,omitempty"`
-	LocalInterface string   `json:"localInterface,omitempty"`
+	Name           string             `json:"name"`
+	Device         string             `json:"device,omitempty"`
+	Via            string             `json:"via"`
+	FallbackGroups []string           `json:"fallbackGroups,omitempty"`
+	DirectStep     *device.DirectStep `json:"directStep,omitempty"`
+	LocalInterface string             `json:"localInterface,omitempty"`
 }
 
 // ApplyRuleGroups compiles admin edits before review. Reading a stored profile
@@ -33,6 +34,7 @@ func (c *Config) ApplyRuleGroups() {
 		if group, ok := c.Routing.RuleGroups[rule.RuleGroup]; ok && rule.Device == group.Device {
 			rule.Via = group.Via
 			rule.LocalInterface = group.LocalInterface
+			rule.DirectStep = group.DirectStep
 			rule.FallbackGroups = slices.Clone(group.FallbackGroups)
 		}
 	}
@@ -56,6 +58,9 @@ func (c Config) validateRuleGroups() error {
 			return fmt.Errorf("проверьте название группы правил %q", g.Name)
 		}
 		names[key] = true
+		if g.DirectStep != nil && (!g.DirectStep.Valid(len(g.FallbackGroups)+1) || g.LocalInterface != "" || g.Via == "auto") {
+			return fmt.Errorf("проверьте позицию «Без прокси» в группе %q", g.Name)
+		}
 		switch {
 		case g.LocalInterface != "":
 			if !device.ValidLocalInterface(g.LocalInterface) || g.Via != "" || len(g.FallbackGroups) > 0 {
@@ -79,7 +84,7 @@ func (c Config) validateRuleGroups() error {
 			continue
 		}
 		g, ok := groups[r.RuleGroup]
-		if !ok || r.Device != g.Device || r.Via != g.Via || r.LocalInterface != g.LocalInterface || !slices.Equal(r.FallbackGroups, g.FallbackGroups) {
+		if !ok || r.Device != g.Device || r.Via != g.Via || r.LocalInterface != g.LocalInterface || !r.DirectStep.Equal(g.DirectStep) || !slices.Equal(r.FallbackGroups, g.FallbackGroups) {
 			return fmt.Errorf("правило %d не соответствует группе правил", i+1)
 		}
 	}
@@ -135,7 +140,7 @@ func (c Config) Workspace() Config {
 	// Group identical queues only. Never infer the purpose of a domain.
 	byRoute := map[string][]int{}
 	for i, rule := range c.Rules {
-		k, _ := json.Marshal([]any{rule.Device, rule.Via, append([]string{}, rule.FallbackGroups...), rule.LocalInterface})
+		k, _ := json.Marshal([]any{rule.Device, rule.Via, append([]string{}, rule.FallbackGroups...), rule.LocalInterface, rule.DirectStep})
 		byRoute[string(k)] = append(byRoute[string(k)], i)
 	}
 	for _, key := range slices.Sorted(maps.Keys(byRoute)) {
@@ -168,7 +173,7 @@ func (c Config) Workspace() Config {
 		for n := 2; slices.ContainsFunc(slices.Collect(maps.Values(r.RuleGroups)), func(g RuleGroup) bool { return g.Device == first.Device && strings.EqualFold(g.Name, name) }); n++ {
 			name = fmt.Sprintf("%.70s · %d", base, n)
 		}
-		r.RuleGroups[id] = RuleGroup{Name: name, Device: first.Device, Via: first.Via, FallbackGroups: slices.Clone(first.FallbackGroups), LocalInterface: first.LocalInterface}
+		r.RuleGroups[id] = RuleGroup{Name: name, Device: first.Device, Via: first.Via, FallbackGroups: slices.Clone(first.FallbackGroups), LocalInterface: first.LocalInterface, DirectStep: first.DirectStep}
 		for _, i := range ix {
 			c.Rules[i].RuleGroup = id
 		}

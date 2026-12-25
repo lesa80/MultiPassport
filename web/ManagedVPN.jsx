@@ -72,3 +72,32 @@ export default function ManagedVPN({m,busy,run,ready,monitoring}) {
     {message&&<Alert color="orange">{message}</Alert>}
   </section>
 }
+
+// Only the admin snapshot contains this information. Reuse the same protected
+// operation as the details drawer. Never trigger a login on page load or retry.
+export function LoginRequest({m,name,routeOff,locked,run}) {
+  const [pending,setPending]=useState(false)
+  const [error,setError]=useState('')
+  if(routeOff)return <Alert color="orange" title={name+' · вход недоступен'}>
+    Выключен прямой маршрут к шлюзу VPN. Включите его в разделе <a href="#system-routes">Системные маршруты</a> и проверьте путь через физическую сеть.
+  </Alert>
+  if(!m||m.desktop)return null
+  if(['auth','preparing','retry'].includes(m.phase))return <Alert color="blue" role="status">
+    <b>{name}</b> · {m.phase==='auth'?'Подтвердите вход на телефоне.':managedLabel(m)}
+  </Alert>
+  if(m.phase!=='blocked'||m.running||m.wanted)return null
+  const paused=m.retryAt*1000>Date.now()
+  async function request(){
+    setPending(true)
+    setError('')
+    try {await run()} catch(e){setError(e.message)} finally{setPending(false)}
+  }
+  return <Alert color="orange" title={name+' · нужен новый вход'}>
+    <div className="line wrap">
+      <span>Автоматические попытки остановлены. Подготовьте телефон для подтверждения.</span>
+      <Button size="xs" loading={pending} disabled={paused||locked||pending} onClick={request}>Запросить вход</Button>
+      {paused&&<small>Повторный вход после {new Date(m.retryAt*1000).toLocaleTimeString('ru-RU')}</small>}
+    </div>
+    {error&&<div role="alert">{error}</div>}
+  </Alert>
+}

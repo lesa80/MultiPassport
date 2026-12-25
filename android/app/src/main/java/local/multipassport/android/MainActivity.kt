@@ -280,8 +280,19 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onStart() {
+        super.onStart()
+        TrafficFeed.visible.value = true
+    }
+
+    override fun onStop() {
+        TrafficFeed.visible.value = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TrafficFeed.load(this)
         enableEdgeToEdge()
         page = savedInstanceState?.getString("page")?.let { Page.valueOf(it) } ?: Page.HOME
         registered = paired
@@ -350,68 +361,74 @@ class MainActivity : ComponentActivity() {
                             .imePadding(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        Column(
-                            Modifier.widthIn(max = 480.dp)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 21.dp, vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = 55.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                        TrafficPages(screen, registered && page == Page.HOME) { openTraffic ->
+                            Column(
+                                Modifier.widthIn(max = 480.dp)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 21.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                if (page == Page.HOME) {
-                                    Image(
-                                        painterResource(R.drawable.ic_app),
-                                        null,
-                                        Modifier.size(33.dp),
-                                    )
-                                    Spacer(Modifier.width(11.dp))
-                                } else
-                                    TextButton(
-                                        onClick = { back() },
-                                        enabled = !enrolling && !reading,
-                                    ) {
-                                        Text("Назад")
-                                    }
-                                Text(
-                                    when (page) {
-                                        Page.HOME -> "MultiPassport"
-                                        Page.GROUPS -> "Подключения"
-                                        Page.SERVER -> "Серверы"
-                                        Page.ADD -> "Добавить сервер"
-                                    },
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                            if (!registered) Welcome()
-                            else
-                                when (page) {
-                                    Page.HOME ->
-                                        Home(screen, { page = it }) {
-                                            if (screen.alwaysOn) vpnSettings()
-                                            else when (screen.phase) {
-                                                Phase.OFF,
-                                                Phase.FAILED,
-                                                Phase.DENIED -> {
-                                                    if (
-                                                        VpnService.prepare(this@MainActivity) !=
-                                                            null
-                                                    )
-                                                        explain = true
-                                                    else connect()
-                                                }
-                                                else -> Client.stop(this@MainActivity)
-                                            }
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 55.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (page == Page.HOME) {
+                                        Image(
+                                            painterResource(R.drawable.ic_app),
+                                            null,
+                                            Modifier.size(33.dp),
+                                        )
+                                        Spacer(Modifier.width(11.dp))
+                                    } else
+                                        TextButton(
+                                            onClick = { back() },
+                                            enabled = !enrolling && !reading,
+                                        ) {
+                                            Text("Назад")
                                         }
-                                    Page.GROUPS -> GroupList(screen.groups) { page = Page.HOME }
-                                    Page.SERVER -> Server(screen)
-                                    Page.ADD -> Welcome()
+                                    Text(
+                                        when (page) {
+                                            Page.HOME -> "MultiPassport"
+                                            Page.GROUPS -> "Подключения"
+                                            Page.SERVER -> "Серверы"
+                                            Page.ADD -> "Добавить сервер"
+                                        },
+                                        fontSize = 21.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    if (registered && page == Page.HOME) {
+                                        Spacer(Modifier.weight(1f))
+                                        TextButton(onClick = openTraffic) { Text("Трафик ›") }
+                                    }
                                 }
-                            if (page == Page.HOME) ClientVersion()
-                            if (!registered || page == Page.SERVER) Licenses()
+                                if (!registered) Welcome()
+                                else
+                                    when (page) {
+                                        Page.HOME ->
+                                            Home(screen, { page = it }) {
+                                                if (screen.alwaysOn) vpnSettings()
+                                                else when (screen.phase) {
+                                                    Phase.OFF,
+                                                    Phase.FAILED,
+                                                    Phase.DENIED -> {
+                                                        if (
+                                                            VpnService.prepare(this@MainActivity) !=
+                                                                null
+                                                        )
+                                                            explain = true
+                                                        else connect()
+                                                    }
+                                                    else -> Client.stop(this@MainActivity)
+                                                }
+                                            }
+                                        Page.GROUPS -> GroupList(screen.groups) { page = Page.HOME }
+                                        Page.SERVER -> Server(screen)
+                                        Page.ADD -> Welcome()
+                                    }
+                                if (page == Page.HOME) ClientVersion()
+                                if (!registered || page == Page.SERVER) Licenses()
+                            }
                         }
                     }
                 }
@@ -621,7 +638,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        Spacer(Modifier.height(32.dp))
+        if (phase == Phase.UP) SessionTraffic() else Spacer(Modifier.height(32.dp))
         Hints(screen.groups)
         Surface(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
             Column {

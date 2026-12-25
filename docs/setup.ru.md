@@ -46,7 +46,7 @@
 
 ## Установка одной командой
 
-Команды для установки доступны в [предварительном выпуске сервера](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.9). Для локальной проверки [соберите DEB](#сборка-из-исходников).
+Команды для установки доступны в [предварительном выпуске сервера](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.10). Для локальной проверки [соберите DEB](#сборка-из-исходников).
 
 Для Ubuntu и Pop!_OS от 22.04 на amd64 и arm64. Войдите под обычным пользователем, который будет запускать сервер. Нужен пользовательский сеанс systemd. Для загрузки нужны `curl`, `ca-certificates` и `openssl`. Если их нет, установите их через `sudo apt install curl ca-certificates openssl`. Для установки пакета нужны права sudo.
 
@@ -65,12 +65,12 @@
 
 Скачайте из одного выпуска `SHA256SUMS`, `SHA256SUMS.sig` и DEB для своей архитектуры (`dpkg --print-architecture`). Используйте отдельную папку. Поместите туда доверенный открытый ключ под именем `release-public.pem`. Если скачали ключ из выпуска, сначала сравните `sha256sum release-public.pem` со значением, полученным от сопровождающего по независимому каналу.
 
-В примере замените `2.3.0-rc.9` на версию из имени файла без `v`. Выполните блок целиком в Bash из папки загрузки.
+В примере замените `2.3.0-rc.10` на версию из имени файла без `v`. Выполните блок целиком в Bash из папки загрузки.
 
 ```bash
 (
   set -eu
-  version=2.3.0-rc.9
+  version=2.3.0-rc.10
   package="multipassport-server_${version}_$(dpkg --print-architecture).deb"
   openssl dgst -sha256 -verify release-public.pem -signature SHA256SUMS.sig SHA256SUMS
   awk -v file="$package" 'NF==2 && $2==file {print $1 "  " file}' SHA256SUMS | sha256sum --strict -c -

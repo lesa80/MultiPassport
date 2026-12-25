@@ -2,6 +2,7 @@ import React,{useState} from 'react'
 import {ActionIcon,Alert,Button,Menu,SegmentedControl,Select,Switch,TextInput} from '@mantine/core'
 import {Layers,Monitor,GripVertical,Ellipsis,LockKeyhole,Route,Network,Shield,MonitorSmartphone} from 'lucide-react'
 import {clientLocks,customOrder,inheritedOrder,permitted,placeInterface} from './interfaceAccess.mjs'
+import {devicePath} from './ruleGroups.mjs'
 import {routeText} from './connections.mjs'
 import './queues.css'
 
@@ -103,6 +104,7 @@ function Preview({d,api,initial}){
   const [app,program]=useState(''),[failed,toggle]=useState([]),[result,set]=useState(null)
   const [busy,B]=useState(false),[error,E]=useState('')
   const names=d.config.routing.names
+  const routeName=k=>k.startsWith('@')?devicePath(k.slice(1)):names[k]||k
   const match=result?.order||[],pick=match.find(i=>!failed.includes(i))
   async function check(e){
     e.preventDefault()
@@ -121,10 +123,10 @@ function Preview({d,api,initial}){
     </div>
     {error&&<Alert color="orange">{error}</Alert>}
     {result&&<div aria-live="polite">
-      <strong>{result.source} · {pick?(names[pick]||({'@auto':'Авто','@wifi':'Wi-Fi','@ethernet':'Ethernet'})[pick]||pick):'Нет выхода'}</strong>
-      {!pick?.startsWith('@')&&match.length>0&&<div className="line wrap"><small>Смоделировать отказ</small>{match.map(k=>
+      <strong>{result.source} · {pick?routeName(pick):'Нет выхода'}</strong>
+      {match.length>0&&(!match[0].startsWith('@')||match.length>1)&&<div className="line wrap"><small>Смоделировать отказ</small>{match.map(k=>
         <Button key={k} size="xs" color={failed.includes(k)?'orange':'gray'} variant={failed.includes(k)?'filled':'light'} aria-pressed={failed.includes(k)}
-         onClick={()=>toggle(failed.includes(k)?failed.filter(x=>x!==k):[...failed,k])}>{names[k]}</Button>)}</div>}
+         onClick={()=>toggle(failed.includes(k)?failed.filter(x=>x!==k):[...failed,k])}>{routeName(k)}</Button>)}</div>}
     </div>}
   </form>
 }

@@ -67,7 +67,7 @@ func (e enrollment) validate(cfg exits.Config) error {
 	seen := map[string]bool{}
 	for _, g := range e.Grants {
 		key := g.Address + "/" + g.App
-		if g.LocalInterface != "" || g.AppMatch != nil || !device.ValidPattern(g.Address) || seen[key] || g.Rule == "" || len(g.Rule) > 140 || g.App != "" && !device.AppName.MatchString(g.App) || g.Via == "auto" || cfg.Exits[g.Via].Type == "" && cfg.Groups[g.Via] == nil {
+		if g.LocalInterface != "" || g.DirectStep != nil || g.DirectLast || g.AppMatch != nil || !device.ValidPattern(g.Address) || seen[key] || g.Rule == "" || len(g.Rule) > 140 || g.App != "" && !device.AppName.MatchString(g.App) || g.Via == "auto" || cfg.Exits[g.Via].Type == "" && cfg.Groups[g.Via] == nil {
 			return fmt.Errorf("некорректное разрешение %q", g.Address)
 		}
 		if err := cfg.ValidateFallbacks(g.Via, g.FallbackGroups); err != nil {
@@ -184,7 +184,7 @@ func (e enrollment) selectProcess(addr, app, network string, identity *device.Ap
 	if index >= 0 {
 		t := e.Grants[index]
 		e.restrict(&t)
-		return t, t.LocalInterface != "" || t.Via != ""
+		return t, t.LocalInterface != "" || t.DirectStep != nil || t.Via != ""
 	}
 	if !protected {
 		t := grant{fallback: true, Target: device.Target{Address: addr, Rule: "Остальной " + strings.ToUpper(network[:3])}, Via: e.PublicTCP, FallbackGroups: e.publicFallbacks}
@@ -246,9 +246,12 @@ func (g *gateway) session(c exits.Config) device.Session {
 		queued = true
 	}
 	for _, item := range grants {
+		if item.DirectStep != nil {
+			e.restrict(&item)
+		}
 		t := item.Target
 		if e.managed && len(e.Grants) == 0 {
-			if t.LocalInterface != "" {
+			if t.LocalInterface != "" || t.DirectStep != nil {
 				s.AllowPrivate = e.allowPrivate
 			}
 			t.App = item.App
@@ -258,7 +261,7 @@ func (g *gateway) session(c exits.Config) device.Session {
 			}
 		}
 		// Older clients treat a disabled Primary as permission to bypass
-		// the server (including DNS). Only LocalInterface grants that right.
+		// the server (including DNS). A mixed route carries its own explicit permission.
 		t.Primary = ""
 		if enabled && !item.inheritQueue && t.LocalInterface == "" {
 			t.Primary = pinned
@@ -386,7 +389,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for k, vs := range r.Header {
-		if strings.HasPrefix(k, "X-Mp-") && (len(vs) != 1 || k != "X-Mp-Revision" && k != "X-Mp-Flow" && k != "X-Mp-Version" && k != "X-Mp-App" && k != device.IdentityHeader && k != "X-Mp-Network" && k != "X-Mp-Skip" && k != "X-Mp-Queue" && k != "X-Mp-Dns-Family") {
+		if strings.HasPrefix(k, "X-Mp-") && (len(vs) != 1 || k != "X-Mp-Revision" && k != "X-Mp-Flow" && k != "X-Mp-Version" && k != "X-Mp-App" && k != device.IdentityHeader && k != "X-Mp-Network" && k != "X-Mp-Skip" && k != "X-Mp-Queue" && k != device.StageHeader && k != "X-Mp-Dns-Family") {
 			http.Error(w, "недопустимый заголовок", 400)
 			return
 		}
@@ -427,7 +430,13 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if target, allowed := g.profile.effective(cfg).selectProcess(r.Host, string(app), network, identity); allowed {
 		queue, skip := r.Header.Get("X-MP-Queue"), r.Header.Get("X-MP-Skip")
-		if target.LocalInterface != "" {
+		if stage := r.Header.Get(device.StageHeader); stage != "" {
+			if target.DirectStep == nil || !target.selectStage(stage, g.session(cfg).RulesRevision) {
+				http.Error(w, "порядок подключений изменился, обновите правила", 409)
+				return
+			}
+		}
+		if target.LocalInterface != "" || target.Via == "" {
 			http.Error(w, "правило требует прямого выхода с устройства. Обновите клиент и правила", 409)
 			return
 		}
@@ -505,4 +514,27 @@ func deviceListener(path string, e enrollment, panel *console) (net.Listener, *h
 		}
 	}
 	return tls.NewListener(l, cfg), srv, nil
+}
+
+// A client may ask only for a contiguous part of the matched, authorized
+// order. Without a stage, older clients keep the complete server order.
+func (t *grant) selectStage(stage, revision string) bool {
+	order := append([]string{t.Via}, t.FallbackGroups...)
+	if revision == "" || t.Via == "" || t.inheritQueue || t.fallback || !t.DirectStep.Valid(len(order)) {
+		return false
+	}
+	cut := t.DirectStep.Position - 1
+	switch stage {
+	case "before:" + revision:
+		order = order[:cut]
+	case "after:" + revision:
+		order = order[cut:]
+	default:
+		return false
+	}
+	if len(order) == 0 {
+		return false
+	}
+	t.Via, t.FallbackGroups = order[0], order[1:]
+	return true
 }

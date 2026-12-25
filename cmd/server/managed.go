@@ -38,9 +38,29 @@ type managedStatus struct {
 	Wanted          bool   `json:"wanted"`
 }
 
-func (b managedBinding) matches(cfg exits.Config) bool {
+func (b managedBinding) matchesOutlet(cfg exits.Config) bool {
 	e := cfg.Exits[b.ID]
 	if b.ID == "" || b.Unit == "" || e.Type != "vpn" || e.Service != b.Unit || e.AutoLink != "unit:"+b.Unit || cfg.Exits[e.Transport].Type != "physical" || cfg.Health[b.ID].AutoReconnect {
+		return false
+	}
+	return true
+}
+
+// Keep a disabled gateway visible to administrators, without granting control.
+func (b managedBinding) routeDisabled(cfg exits.Config) bool {
+	if !b.matchesOutlet(cfg) || b.matches(cfg) {
+		return false
+	}
+	for _, r := range cfg.SystemRoutes {
+		if r.Disabled && r.Exit == b.ID && r.Kind == "gateway" && r.Auto {
+			return true
+		}
+	}
+	return false
+}
+
+func (b managedBinding) matches(cfg exits.Config) bool {
+	if !b.matchesOutlet(cfg) {
 		return false
 	}
 	for _, r := range cfg.ActiveRoutes() {
@@ -51,9 +71,17 @@ func (b managedBinding) matches(cfg exits.Config) bool {
 	return false
 }
 
-func managedRegistration(cfg exits.Config) (b managedBinding) {
+func localManagedProfile() (b managedBinding) {
 	data, err := os.ReadFile(fmt.Sprintf("/etc/multipassport/managed-%d/profile.json", os.Getuid()))
-	if err != nil || json.Unmarshal(data, &b) != nil || !b.matches(cfg) {
+	if err != nil || json.Unmarshal(data, &b) != nil {
+		return managedBinding{}
+	}
+	return b
+}
+
+func managedRegistration(cfg exits.Config) managedBinding {
+	b := localManagedProfile()
+	if !b.matches(cfg) {
 		return managedBinding{}
 	}
 	return b

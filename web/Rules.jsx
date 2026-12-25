@@ -7,7 +7,6 @@ import {
   NumberInput,
   Switch,
   Checkbox,
-  SegmentedControl,
   Alert,
   Drawer,
   ActionIcon,
@@ -20,21 +19,18 @@ import {ReviewActions,wantsReview} from './ReviewActions.jsx'
 import { AppSelector } from './AppSelector.jsx'
 import { appKinds } from './appRules.mjs'
 import { describeRows, displayMatch, isDomain, privateDestination, ruleDestination, ruleRows, ruleTitle as title, saveRule } from './conditions.mjs'
-import {assignRule, changeRules, saveGroup} from './ruleGroups.mjs'
+import {deviceMedia, medium, devicePath, groupOrder, routeFields, explicitPath, assignRule, changeRules, saveGroup} from './ruleGroups.mjs'
 
-const deviceMedia = {auto:'Авто', wifi:'Wi-Fi', ethernet:'Ethernet'}
-const routeKey = r => r.localInterface ? '@'+r.localInterface : r.via
-const devicePath = kind => 'Устройство → '+deviceMedia[kind]
+const routeKey = r => groupOrder(r)[0]==='@device' ? '@'+medium(r) : r.via
 const shared = (rule) => rule.via === 'auto'
-const groupOrder = (rule) => [rule.via, ...(rule.fallbackGroups || [])]
 export const sharedOrder = (routing) => routing.defaultGroups || ['default']
 export function ruleOrderText(rule, routing) {
-  if (rule.localInterface) return devicePath(rule.localInterface)
-  const ids = shared(rule) ? sharedOrder(routing) : groupOrder(rule)
+  if (!shared(rule)) return explicitPath(rule,routing.names)
+  const ids = sharedOrder(routing)
   const path = ids.map((id) => routing.names[id] || id).join(' → ')
-  return shared(rule) ? 'Очередь устройства или общая · ' + path : path
+  return 'Очередь устройства или общая · ' + path
 }
-const sameOrder = (a, b) => a.localInterface===b.localInterface && groupOrder(a).join('/') === groupOrder(b).join('/')
+const sameOrder = (a, b) => medium(a)===medium(b) && groupOrder(a).join('/') === groupOrder(b).join('/')
 
 function PrivateAccessHint({ rule, clients }) {
   const client = clients?.find((c) => c.id === rule.device)
@@ -54,30 +50,11 @@ function PrivateAccessHint({ rule, clients }) {
 }
 
 function RouteChoice({rule,choices,onChange,routing,clients}) {
-  const [kind,setKind] = useState(rule.localInterface || 'auto')
-  const [server,setServer] = useState(rule.localInterface ? {via:'default'} : {via:rule.via,fallbackGroups:rule.fallbackGroups})
-  const direct = !!rule.localInterface
   const client=clients?.find(c=>c.id===rule.device)
   const udpDisabled = rule.protocol==='udp' && client?.settings && !client.settings.udp
   return <div className="stack">
 
-    <SegmentedControl fullWidth aria-label="Маршрутизация" value={direct?'device':'server'}
-      data={[{value:'server',label:'Через прокси-сервер'},{value:'device',label:'Напрямую с устройства'}]}
-      onChange={value=>{
-        if(value==='device'){
-          setServer({via:rule.via,fallbackGroups:rule.fallbackGroups})
-          onChange({...rule,via:'',fallbackGroups:undefined,localInterface:kind})
-        }else{
-          onChange({...rule,...server,localInterface:undefined})
-        }
-      }}/>
-    {direct ? <>
-      <Select label="Интерфейс устройства" allowDeselect={false} value={rule.localInterface}
-        data={Object.entries(deviceMedia).map(([value,label])=>({value,label:value==='auto'?'Авто · Wi-Fi или Ethernet':label}))}
-        onChange={value=>{ setKind(value); onChange({...rule,localInterface:value}) }}/>
-      <small>Устройство само выполняет DNS-запрос и открывает соединение. В журнал передаются только сведения о соединении. При ошибке перехода на сервер нет.</small>
-      {(!client?.runtime?.build || Number(client.runtime.build)<26) && <Alert color="orange">Для прямого маршрута нужен клиент macOS сборки 26 или новее.</Alert>}
-    </> : <RuleQueue rule={rule} choices={choices} onChange={onChange} routing={routing}/>}
+    <RuleQueue rule={rule} choices={choices} onChange={onChange} routing={routing}/>
     {udpDisabled && <Alert color="orange">На устройстве отключён UDP. Откройте «Устройства», выберите устройство и на вкладке «Подключение» включите UDP по правилам.</Alert>}
   </div>
 }
@@ -87,8 +64,8 @@ function RuleQueue({ rule, choices, onChange, routing }) {
   const inherited = shared(rule)
   function toggle(enabled) {
     if (enabled) {
-      setManual({ via: rule.via, fallbackGroups: rule.fallbackGroups })
-      onChange({ ...rule, via: 'auto', fallbackGroups: undefined })
+      setManual(routeFields(groupOrder(rule),medium(rule)))
+      onChange({ ...rule, ...routeFields(['auto']) })
     } else {
       const [via, ...rest] = sharedOrder(routing)
       onChange({ ...rule, ...(manual || { via, fallbackGroups: rest.length ? rest : undefined }) })
@@ -113,11 +90,12 @@ function RuleQueue({ rule, choices, onChange, routing }) {
   )
 }
 
-function GroupOrder({ rule, choices, onChange, defaults }) {
+function GroupOrder({ rule, choices:serverChoices, onChange, defaults }) {
+  const choices = defaults ? serverChoices : [{value:'@device',label:'Без прокси'},...serverChoices]
   const order = groupOrder(rule)
   const available = choices.filter((o) => !order.includes(o.value))
-  function update([via, ...rest]) {
-    onChange({ ...rule, via, fallbackGroups: rest.length ? rest : undefined })
+  function update(next) {
+    onChange({ ...rule, ...routeFields(next,medium(rule)) })
   }
   function move(i, j) {
     const next = order.slice()
@@ -130,7 +108,7 @@ function GroupOrder({ rule, choices, onChange, defaults }) {
       <small>
         {defaults
           ? 'Первое подключение используется для запросов вне правил.'
-          : 'Перетащите строки в порядке попыток. Резерв используется при ошибке подключения.'}
+          : 'Пробуем сверху вниз до первого соединения. Перетаскивайте строки или используйте стрелки.'}
       </small>
       {order.map((id, i) => {
         const name = choices.find((o) => o.value === id)?.label || id
@@ -143,9 +121,10 @@ function GroupOrder({ rule, choices, onChange, defaults }) {
               if(from>=0 && from!==i)move(from,i)
             }}>
             <span>{i + 1}</span>
+            <div className="ruleStep">
             <Select
               aria-label={i ? 'Подключение ' + (i + 1) : 'Подключение'}
-              description={defaults?.(id)}
+              description={defaults ? defaults(id) : id==='@device' ? 'С этого устройства' : 'Через сервер'}
               inputWrapperOrder={['label', 'input', 'description', 'error']}
               data={choices.filter((o) => o.value === id || !order.includes(o.value))}
               allowDeselect={false}
@@ -154,6 +133,10 @@ function GroupOrder({ rule, choices, onChange, defaults }) {
                 if (v) update(order.map((k) => (k === id ? v : k)))
               }}
             />
+            {id==='@device' && <Select aria-label="Интерфейс устройства" allowDeselect={false} value={medium(rule)}
+              data={Object.entries(deviceMedia).map(([value,label])=>({value,label}))}
+              onChange={kind=>onChange({...rule,...routeFields(order,kind)})}/>}
+            </div>
             {order.length > 1 && (
               <>
                 <ActionIcon
@@ -201,6 +184,11 @@ function GroupOrder({ rule, choices, onChange, defaults }) {
           }}
         />
       )}
+      {order.includes('@device') && <small>
+        «Без прокси» использует сеть и DNS устройства, в том числе вне офиса. {rule.directStep
+          ? 'Обновите клиенты. Старые версии пропустят этот шаг и попробуют только серверные подключения.'
+          : 'При ошибке соединение завершится. Для резерва добавьте подключение сервера.'}
+      </small>}
     </div>
   )
 }
@@ -211,14 +199,14 @@ export function GroupOrderReview({ before, after }) {
   const privateRules = inherited.filter((r) => !r.disabled && privateDestination(r.match))
   const changes = ruleRows(after.rules.filter((r) => {
     const prev = saved.get(key(r))
-    return prev ? !sameOrder(prev, r) : r.localInterface || shared(r) || r.fallbackGroups?.length
+    return prev ? !sameOrder(prev, r) : r.localInterface || r.directStep || shared(r) || r.fallbackGroups?.length
   }))
   const changedDefaults =
     JSON.stringify(before.routing.defaultGroups) !== JSON.stringify(after.routing.defaultGroups)
   if (!changes.length && !changedDefaults) return null
   return (
     <div className="mp-changes">
-      <b>{changes.some(r=>r.localInterface)?'Изменения маршрутов':'Новый порядок подключений'}</b>
+      <b>{changes.some(r=>r.localInterface||r.directStep)?'Изменения маршрутов':'Новый порядок подключений'}</b>
       {changedDefaults && (
         <div>
           Общая очередь · устройства без своего порядка
@@ -308,7 +296,7 @@ export default function Rules({ caption, cfg, d, patch, choices, devices, Box, f
   function groupForm(id,indices=new Set()){
     const g=collections[id]
     const first=rules[[...indices][0]]
-    const form=g||{name:'',device:scope,via:first?.via??'auto',fallbackGroups:first?.fallbackGroups,localInterface:first?.localInterface}
+    const form=g||{name:'',device:scope,via:first?.via??'auto',fallbackGroups:first?.fallbackGroups,localInterface:first?.localInterface,directStep:first?.directStep}
     warn('')
     open({type:'group',id:id||'rg-'+crypto.randomUUID(),form,indices})
   }
@@ -419,11 +407,11 @@ export default function Rules({ caption, cfg, d, patch, choices, devices, Box, f
     },
     { id: 'protocol', title: 'Протокол', width: 116, value: r=>r.protocol?.toUpperCase() || 'TCP и UDP' },
     { id: 'app', title: 'Приложение', width: 165, hidden: true, filterWhenHidden: true, value: (r) => r.app || 'Все' },
-    {...pathColumn(r=>!!r.localInterface,r=>r.localInterface?deviceMedia[r.localInterface]:orderText(r)),width:228,render:r=><div className="eventPath">
-      {pathColumn(r=>!!r.localInterface,r=>r.localInterface?deviceMedia[r.localInterface]:orderText(r)).render(r)}
+    {...pathColumn(r=>!!r.localInterface,r=>r.localInterface?deviceMedia[r.localInterface]:orderText(r),r=>!!r.directStep),width:228,render:r=><div className="eventPath">
+      {pathColumn(r=>!!r.localInterface,r=>r.localInterface?deviceMedia[r.localInterface]:orderText(r),r=>!!r.directStep).render(r)}
       <span>{r.localInterface ? orderText(r) : shared(r) ?
         <a className="link" href="#queues">По очереди</a> :
-        groupOrder(r).map((id,i)=><React.Fragment key={id}>{i>0?' → ':''}<a className="link" href={'#connections/'+id}>{label(id)}</a></React.Fragment>)}</span>
+        groupOrder(r).map((id,i)=><React.Fragment key={id}>{i>0?' → ':''}{id==='@device'?devicePath(medium(r)):<a className="link" href={'#connections/'+id}>{label(id)}</a>}</React.Fragment>)}</span>
     </div>},
     { id: 'via', title: 'Подключение', width: 155, hidden:true, filterWhenHidden:true, value: (r) => label(routeKey(r)) },
     { id: 'type', title: 'Тип', hidden: true, value: (r) => r.type },

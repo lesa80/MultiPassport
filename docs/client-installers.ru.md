@@ -1,8 +1,8 @@
 # Установка и обновление клиентов
 
-[macOS 15+ · Apple Silicon · Preview 48](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-48) · [Android 10+ · ARM64 · APK 20](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-20) · [Windows 10/11 x64 · Preview 6](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-6)
+[macOS 15+ · Apple Silicon · Preview 49](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-49) · [Android 10+ · ARM64 · APK 21](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-21) · [Windows 10/11 x64 · Preview 7](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-7)
 
-Для Windows скачайте [скрипт установки и контрольные суммы](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-6). Следуйте [инструкции для Windows](../desktop/README.md).
+Для Windows скачайте [скрипт установки и контрольные суммы](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-7). Следуйте [инструкции для Windows](../desktop/README.md).
 
 Сервер и клиенты собираются отдельно. Серверный черновик в GitHub Releases не публикует клиентские файлы. Для проверки локального комплекта из каталога пакетов на Mac выполните `shasum -a 256 -c SHA256SUMS`. Контрольная сумма позволяет сверить полученные байты. Для распространения требуется также проверить издателя.
 
@@ -43,7 +43,7 @@ macOS Preview видит предварительные выпуски с фай
 
 ## Mac
 
-В [предварительном выпуске](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-48) приложение имеет подпись ad hoc. У PKG нет подписи Developer ID и нотариального заверения Apple. macOS может заблокировать установку. Оставьте Gatekeeper включённым. Если установка заблокирована, можно собрать проект локально.
+В [предварительном выпуске](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-49) приложение имеет подпись ad hoc. У PKG нет подписи Developer ID и нотариального заверения Apple. macOS может заблокировать установку. Оставьте Gatekeeper включённым. Если установка заблокирована, можно собрать проект локально.
 
 Сохраните PKG, `SHA256SUMS`, `SHA256SUMS.sig` и `release-public.pem` в отдельную папку. Выполните команды из этой папки. Сверьте [отпечаток ключа](../deploy/release-public.sha256) с доверенной копией. Отдельная подпись проекта подтверждает контрольную сумму файла. Она не заменяет проверку Apple.
 

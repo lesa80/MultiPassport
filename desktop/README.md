@@ -1,4 +1,4 @@
-# MultiPassport для Windows x64 · Preview 6
+# MultiPassport для Windows x64 · Preview 7
 
 Клиент для Windows 10/11 x64 подключается к серверу MultiPassport 2.3.0-rc.8. Сервер задаёт режим работы устройства. Локальный прокси работает под обычной учётной записью. При создании системного туннеля Windows запросит разрешение на запуск сетевого помощника.
 
@@ -18,7 +18,7 @@
 .\Install-MultiPassport.ps1 -SourceDirectory .
 ~~~
 
-Для установки через интернет скачайте Install-MultiPassport.ps1 и SHA256SUMS со [страницы Preview 6](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-6). Сравните SHA-256 скрипта со строкой для него в SHA256SUMS.
+Для установки через интернет скачайте Install-MultiPassport.ps1 и SHA256SUMS со [страницы Preview 7](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-7). Сравните SHA-256 скрипта со строкой для него в SHA256SUMS.
 
 ~~~powershell
 Get-FileHash .\Install-MultiPassport.ps1 -Algorithm SHA256
@@ -34,7 +34,7 @@ Get-FileHash .\Install-MultiPassport.ps1 -Algorithm SHA256
 
 Предварительный выпуск не имеет подписи Authenticode. Если политика Windows запрещает запуск скриптов, обратитесь к администратору.
 
-Чтобы удалить установленный клиент, выйдите из него через трей, удалите ярлык и папку `%LOCALAPPDATA%\Programs\MultiPassport\windows-v2.3.0-6`. Привязки хранятся отдельно.
+Чтобы удалить установленный клиент, выйдите из него через трей, удалите ярлык и папку `%LOCALAPPDATA%\Programs\MultiPassport\windows-v2.3.0-7`. Привязки хранятся отдельно.
 
 ## Как подключиться
 

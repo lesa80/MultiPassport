@@ -94,7 +94,7 @@ export function isDomain(value) {
 
 function pairKey(rule) {
   return JSON.stringify([rule.device || '', rule.app || '', rule.appMatch || null, rule.port || 0, rule.protocol || '',
-    rule.ruleGroup || '', rule.localInterface || '', rule.via, rule.fallbackGroups || [], !!rule.disabled, displayMatch(rule.match).replace(/^\./, '').toLowerCase()])
+    rule.ruleGroup || '', rule.localInterface || '', rule.directStep?.position, rule.directStep?.interface, rule.via, rule.fallbackGroups || [], !!rule.disabled, displayMatch(rule.match).replace(/^\./, '').toLowerCase()])
 }
 
 // Preserve both source positions and log labels, even for non-adjacent pairs.
@@ -153,6 +153,7 @@ export function saveRule(rules, sources, form) {
   if (fields.localInterface) {
     fields.via = ''
     delete fields.fallbackGroups
+    delete fields.directStep
   }
   const updated = [{ ...fields, match, port: Number(fields.port || 0), app: fields.app?.trim() }]
   if (includeSubdomains && isDomain(host)) {

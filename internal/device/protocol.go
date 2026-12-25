@@ -20,14 +20,30 @@ import (
 	"time"
 )
 
+// DirectStep inserts one device attempt into an explicit server order.
+// Position counts from one. Pure device routes retain LocalInterface.
+type DirectStep struct {
+	Position  int    `json:"position"`
+	Interface string `json:"interface"`
+}
+
+func (p *DirectStep) Valid(servers int) bool {
+	return p != nil && ValidLocalInterface(p.Interface) && p.Position >= 1 && p.Position <= servers+1
+}
+func (p *DirectStep) Equal(other *DirectStep) bool {
+	return p == other || p != nil && other != nil && *p == *other
+}
+
 type Target struct {
-	LocalInterface string    `json:"localInterface,omitempty"`
-	AppMatch       *AppMatch `json:"appMatch,omitempty"`
-	Primary        string    `json:"primary,omitempty"`
-	App            string    `json:"app,omitempty"`
-	Protocol       string    `json:"protocol,omitempty"`
-	Address        string    `json:"address"`
-	Rule           string    `json:"rule"`
+	DirectStep     *DirectStep `json:"directStep,omitempty"`
+	DirectLast     bool        `json:"directLast,omitempty"`
+	LocalInterface string      `json:"localInterface,omitempty"`
+	AppMatch       *AppMatch   `json:"appMatch,omitempty"`
+	Primary        string      `json:"primary,omitempty"`
+	App            string      `json:"app,omitempty"`
+	Protocol       string      `json:"protocol,omitempty"`
+	Address        string      `json:"address"`
+	Rule           string      `json:"rule"`
 }
 
 // Before explicit TUN permissions, a nonempty checks list granted access.
@@ -108,6 +124,7 @@ type Client struct {
 	serverDir string
 	DNSCache  *FamilyCache
 	askFamily bool
+	stage     string
 	identity  *AppIdentity
 	queue     string
 	skip      string
@@ -226,6 +243,9 @@ func (c Client) OpenNetwork(ctx context.Context, rev, raw, app, network string) 
 		req.Header.Set("X-MP-Network", network)
 	}
 	req.Header.Set("X-MP-Flow", d.Flow)
+	if c.stage != "" {
+		req.Header.Set(StageHeader, c.stage)
+	}
 	if c.askFamily {
 		req.Header.Set("X-MP-DNS-Family", "ipv4")
 	}
@@ -255,6 +275,9 @@ func (c Client) OpenNetwork(ctx context.Context, rev, raw, app, network string) 
 		return nil, d, err
 	}
 	if resp.StatusCode != 200 {
+		if c.stage != "" && resp.StatusCode == http.StatusBadGateway && resp.Header.Get(StageHeader) == "exhausted" {
+			return nil, d, errStageExhausted
+		}
 		if c.askFamily && resp.StatusCode == http.StatusBadGateway && resp.Header.Get("X-MP-DNS-Family") == "ipv6-only" {
 			return nil, d, errIPv6Only
 		}

@@ -21,7 +21,7 @@ type Group struct {
 func ValidLocalInterface(v string) bool { return v == "auto" || v == "wifi" || v == "ethernet" }
 
 func (s Session) HasLocalRules() bool {
-	return slices.ContainsFunc(s.Targets, func(t Target) bool { return t.LocalInterface != "" })
+	return slices.ContainsFunc(s.Targets, func(t Target) bool { return t.LocalInterface != "" || t.DirectStep != nil })
 }
 
 // Explicit routes are independent of the user's group switches.
@@ -223,7 +223,11 @@ func (c Client) openSelected(ctx context.Context, s Session, selection groupSele
 	if err != nil || !ValidNetwork(network) {
 		return nil, d, errors.New("некорректное назначение")
 	}
-	if t, ok := s.localRule(target, app, network, off, c.identity); ok {
+	t, ok := s.localRule(target, app, network, off, c.identity)
+	if t.DirectStep != nil {
+		return c.openMixed(ctx, s, t, d, target, nil)
+	}
+	if ok {
 		if t.Primary != "" {
 			d.Groups = []string{t.Primary}
 		}

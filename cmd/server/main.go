@@ -170,6 +170,9 @@ func (s server) serve(w http.ResponseWriter, r *http.Request, cfg exits.Config) 
 			return
 		}
 		if f != nil {
+			if r.Header.Get(device.StageHeader) != "" {
+				w.Header().Set(device.StageHeader, "exhausted")
+			}
 			http.Error(w, "нет подключения через "+strings.Join(order, " → "), 502)
 			return
 		}

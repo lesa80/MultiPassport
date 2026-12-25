@@ -21,9 +21,11 @@ import (
 	"multipassport.local/v2/macclient/capture/packet"
 )
 
-// Calls except Cancel are serialized by VpnService. A new attempt retains the
+// Calls except Traffic and Cancel are serialized by VpnService. A new attempt retains the
 // synthetic address table for applications which cached answers before roaming.
 type Engine struct {
+	tun         meteredTun
+	outlets     outletStream
 	probe       *packet.Handler
 	dir         string
 	platform    Platform
@@ -180,7 +182,8 @@ func (e *Engine) Start(fd int) error {
 		f.Close()
 		return errors.New("нет активного сеанса")
 	}
-	link, err := iobased.New(f, 1500, 0)
+	e.tun.ReadWriter = f
+	link, err := iobased.New(&e.tun, 1500, 0)
 	if err != nil {
 		f.Close()
 		return err

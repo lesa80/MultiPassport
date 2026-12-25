@@ -47,7 +47,13 @@ func (f *GroupFlow) stale(now groupSelection) bool {
 func (r *GroupFlows) Open(ctx context.Context, c Client, s Session, raw, app, network string, peer net.Conn) (*GroupFlow, Decision, error) {
 	// A pinned route never depends on the user queue or its file.
 	if target, err := Address(raw); err == nil && ValidNetwork(network) {
-		if t, _ := s.localRule(target, app, network, nil, c.identity); t.LocalInterface != "" {
+		t, _ := s.localRule(target, app, network, nil, c.identity)
+		if t.DirectStep != nil {
+			d := Decision{Target: target, App: app, Network: network, Revision: s.Revision}
+			conn, d, e := c.openMixed(ctx, s, t, d, target, &r.reports)
+			return &GroupFlow{Remote: conn}, d, e
+		}
+		if t.LocalInterface != "" {
 			conn, d, e := c.openSelected(ctx, s, groupSelection{}, target, app, network)
 			conn = r.reports.track(c, d, conn, e)
 			return &GroupFlow{Remote: conn}, d, e

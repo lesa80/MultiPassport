@@ -326,9 +326,27 @@ th[aria-sort] .gridHeader button.plain,
   color: #45618b;
   font-variant-numeric: tabular-nums;
 }
-.ruleGroupRow > .mantine-Select-root {
+.ruleGroupRow > .ruleStep {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex-wrap: wrap;
   flex: 1;
   min-width: 0;
+}
+.ruleStep > .mantine-Select-root {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.ruleStep > .mantine-Select-root:first-child {
+  flex: 2 1 152px;
+  min-width: 0;
+}
+.ruleStep .mantine-Select-description {
+  margin-top: 4px;
+}
+.ruleStep input {
+  text-overflow: ellipsis;
 }
 .ruleOrder input::placeholder {
   color: #185eb5;
