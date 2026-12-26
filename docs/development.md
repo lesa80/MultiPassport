@@ -45,7 +45,7 @@ For DEB installations from rc.2, use `multipassport update --check` or **Нас�
 
 ## Development
 
-Run `python3.11 tools/check_advisories.py` to query OSV using public dependency names and versions. Use `--offline` to inspect the inventory count without network access. CI checks pushes, pull requests and the weekly schedule. Dependabot covers Go modules, Gradle, npm and GitHub Actions.
+Run `python3.11 tools/check_advisories.py` to query OSV using public dependency names and versions. Use `--offline` to inspect the inventory count without network access. In GitHub Actions, choose **Checks**, **Windows Preview** or **Dependency advisories** and select **Run workflow**. Pushes, pull requests and schedules no longer start these checks. Dependabot covers Go modules, Gradle, npm and GitHub Actions.
 
 | Component | Source | Local verification |
 | --- | --- | --- |

@@ -16,7 +16,7 @@ See [client installers](client-installers.ru.md). CI exercises a local macOS PKG
 
 ## Server release drafts
 
-Follow the [server release guide](server-release.ru.md) for the local rehearsal, protected environment, signing keys and manual approval. Run `./deploy/test_release.sh` on Ubuntu to exercise both architectures, tamper checks and the draft-only command offline. Check the SHA-256 of the canonical public PEM against [the reviewed pin](../deploy/release-public.sha256). Restrict release tags and configure independent approval for the `server-release` environment before adding the encrypted PKCS#8 and passphrase there. Protected tags run the checks and prepare an unsigned bundle. Keep `MP_SERVER_ACTIONS_SIGNING` unset for local signing. Enable it only after configuring independent approval. Only the separate draft job has write access. Publishing is a separate manual decision.
+Follow the [server release guide](server-release.ru.md) for the local rehearsal, protected environment, signing keys and manual approval. Run `./deploy/test_release.sh` on Ubuntu to exercise both architectures, tamper checks and the draft-only command offline. Check the SHA-256 of the canonical public PEM against [the reviewed pin](../deploy/release-public.sha256). Restrict release tags and configure independent approval for the `server-release` environment before adding the encrypted PKCS#8 and passphrase there. Run **Server release draft** manually for a protected version tag to run the checks and prepare an unsigned bundle. Keep `MP_SERVER_ACTIONS_SIGNING` unset for local signing. Enable it only after configuring independent approval. Only the separate draft job has write access. Publishing is a separate manual decision.
 
 ## Debian package checks
 
