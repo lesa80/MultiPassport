@@ -1,7 +1,5 @@
 name: Windows Preview
 on:
-  pull_request:
-    paths: ['desktop/**', 'internal/**', 'macclient/capture/packet/**', '.github/workflows/windows-preview.yml']
   workflow_dispatch:
 permissions:
   contents: read
