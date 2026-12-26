@@ -1,5 +1,10 @@
 # Changes
 
+## 2.3.0 · macOS Preview 50, Android 22 and Windows Preview 8
+
+- Forward managed VPN commands from the client web panel. Administrators can request a new sign-in without a 404 error. Server permissions and routing settings stay unchanged.
+- Update the Windows shortcut when installing over Preview 7.
+
 ## 2.3.0-rc.10 · Server, macOS Preview 49, Android 21 and Windows Preview 7
 
 - Order the direct device step alongside server connections in rules and rule groups. DNS follows each attempt, including on networks outside the office. Only connection setup errors advance the order.

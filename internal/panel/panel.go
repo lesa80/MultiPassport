@@ -77,7 +77,7 @@ func (b *panelBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /", "GET /app.js", "GET /app.css":
 	case "GET /api/route-options", "POST /api/setup", "POST /api/queue-preview", "POST /api/route-confirm", "POST /api/dns-binding",
-		"GET /api/state", "POST /api/login", "POST /api/clients", "POST /api/probe", "POST /api/config", "POST /api/vpn":
+		"GET /api/state", "POST /api/login", "POST /api/clients", "POST /api/probe", "POST /api/config", "POST /api/vpn", "POST /api/managed-vpn":
 		session, ok := b.authorize(r)
 		if !ok {
 			http.Error(w, "Откройте веб-интерфейс из приложения заново", 401)

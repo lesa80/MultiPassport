@@ -25,9 +25,9 @@ The web panel and client apps are in Russian. Choose the server package and a cl
 | Component | Requirements | Download |
 | --- | --- | --- |
 | Linux server | Ubuntu or Pop!_OS 22.04+, amd64 or arm64 | [Server 2.3.0-rc.10 · DEB](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.10) |
-| [macOS](macclient/README.md) | macOS 15+, Apple silicon | [Preview 49 · PKG](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-49) |
-| [Android](android/README.md) | Android 10+, ARM64 | [Build 21 · APK](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-21) |
-| [Windows](desktop/README.md) | Windows 10 or 11, x64 | [Preview 7 · PowerShell installer](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-7) |
+| [macOS](macclient/README.md) | macOS 15+, Apple silicon | [Preview 50 · PKG](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-50) |
+| [Android](android/README.md) | Android 10+, ARM64 | [Build 22 · APK](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-22) |
+| [Windows](desktop/README.md) | Windows 10 or 11, x64 | [Preview 8 · PowerShell installer](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-8) |
 
 The Mac preview lacks Apple Developer ID signing and notarization. macOS may block installation. See [package verification and upgrades](docs/client-installers.ru.md) before installing or replacing a pilot build.
 
@@ -39,8 +39,9 @@ The Mac preview lacks Apple Developer ID signing and notarization. macOS may blo
 
 ## Recent releases
 
-The source tree targets server 2.3.0, macOS build 49 and Android build 21. Windows x64 is at Preview 7.
+The source tree targets server 2.3.0, macOS build 50 and Android build 22. Windows x64 is at Preview 8.
 
+- **macOS 50, Android 22 and Windows Preview 8** fix the 404 error when administrators request a VPN sign-in from the web panel. Reopen the panel from the updated client.
 - **Server rc.10, macOS 49, Android 21 and Windows Preview 7** support a direct device connection at any position in an explicit rule or group. Earlier clients use only the server steps in mixed orders.
 - **Android 21** adds session traffic counters. Swipe left to view usage by exit.
 
