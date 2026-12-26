@@ -56,10 +56,10 @@ jobs:
           $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'desktop'
           python -c "from package import make_installer, Path; make_installer(Path.cwd())"
           if ($LASTEXITCODE) { throw 'Could not generate installer' }
-          $exe = Join-Path $env:LOCALAPPDATA 'Programs\MultiPassport\windows-v2.3.0-7\MultiPassport.exe'
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\MultiPassport\windows-v2.3.0-8\MultiPassport.exe'
           $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'MultiPassport Preview.lnk'
           $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-          $shortcut.TargetPath = Join-Path $env:LOCALAPPDATA 'Programs\MultiPassport\windows-v2.3.0-6\MultiPassport.exe'
+          $shortcut.TargetPath = Join-Path $env:LOCALAPPDATA 'Programs\MultiPassport\windows-v2.3.0-7\MultiPassport.exe'
           $shortcut.Save()
           .\Install-MultiPassport.ps1 -SourceDirectory . -CheckOnly
           if (Test-Path -LiteralPath $exe) { throw 'CheckOnly installed files' }

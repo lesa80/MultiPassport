@@ -51,7 +51,7 @@ func TestOneTimePanel(t *testing.T) {
 	call("GET", "/api/state", ticket, host, origin, 401)
 	call("GET", "/api/state", session, host, origin, 200)
 	call("POST", "/api/vpn", session, host, "", 403)
-	for _, path := range []string{"/api/route-options", "/api/setup", "/api/queue-preview", "/api/route-confirm", "/api/dns-binding"} {
+	for _, path := range []string{"/api/route-options", "/api/setup", "/api/queue-preview", "/api/route-confirm", "/api/dns-binding", "/api/managed-vpn"} {
 		expected = path
 		method, wrong := "POST", "GET"
 		if path == "/api/route-options" {

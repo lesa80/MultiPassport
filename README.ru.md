@@ -25,9 +25,9 @@ MultiPassport позволяет выбрать, через какую сеть 
 | Компонент | Требования | Скачать |
 | --- | --- | --- |
 | Сервер Linux | Ubuntu или Pop!_OS от 22.04, amd64 или arm64 | [Сервер 2.3.0-rc.10 · DEB](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.10) |
-| [macOS](macclient/README.md) | macOS 15 и новее, Apple Silicon | [Preview 49 · PKG](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-49) |
-| [Android](android/README.md) | Android 10 и новее, ARM64 | [Сборка 21 · APK](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-21) |
-| [Windows](desktop/README.md) | Windows 10 или 11, x64 | [Preview 7 · Установщик PowerShell](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-7) |
+| [macOS](macclient/README.md) | macOS 15 и новее, Apple Silicon | [Preview 50 · PKG](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-50) |
+| [Android](android/README.md) | Android 10 и новее, ARM64 | [Сборка 22 · APK](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-22) |
+| [Windows](desktop/README.md) | Windows 10 или 11, x64 | [Preview 8 · Установщик PowerShell](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-8) |
 
 У предварительной версии для Mac нет подписи Apple Developer ID и нотариального заверения. macOS может заблокировать установку. Перед установкой или заменой пилотной сборки прочитайте [инструкцию по проверке пакетов и обновлению](docs/client-installers.ru.md).
 
@@ -39,6 +39,7 @@ MultiPassport позволяет выбрать, через какую сеть 
 
 ## Что нового
 
+- **macOS 50, Android 22 и Windows Preview 8** исправляют ошибку 404 при запросе входа в VPN. После обновления заново откройте веб-панель из клиента.
 - **Сервер rc.10, macOS 49, Android 21 и Windows Preview 7** поддерживают шаг «Без прокси» на любой позиции в порядке подключений правила или группы. В смешанных маршрутах старые клиенты пробуют только серверные выходы.
 - **Android 21** показывает скорость и объём трафика за сеанс. Смахните влево, чтобы посмотреть расход по выходам.
 

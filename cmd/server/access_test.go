@@ -85,7 +85,7 @@ func TestAccessByDeviceCertificate(t *testing.T) {
 		if role == roleObserver && (len(state.History.Events) != 3 || !strings.Contains(raw, "\"rules\"")) {
 			t.Fatal(raw)
 		}
-		for _, action := range []string{"config", "probe", "clients", "vpn"} {
+		for _, action := range []string{"config", "probe", "clients", "vpn", "managed-vpn"} {
 			call("POST", "api/"+action, source, 403)
 		}
 	}
@@ -98,7 +98,8 @@ func TestAccessByDeviceCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("GET", "api/state", "192.168.1.4", 403)
-	call("POST", "api/clients", source, 400) // Reached the admin handler, invalid edit.
+	call("POST", "api/clients", source, 400)     // Reached the admin handler, invalid edit.
+	call("POST", "api/managed-vpn", source, 400) // Empty command must reach validation without starting a VPN.
 	fresh, _, err := loadClients(c.path, c.cfg, nil, nil, b.primary, false)
 	if err != nil || fresh.records[r.ID].Role != roleAdmin {
 		t.Fatal("role not persisted", err)

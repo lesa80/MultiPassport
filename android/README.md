@@ -1,4 +1,4 @@
-# MultiPassport для Android · 2.3.0 · сборка 21
+# MultiPassport для Android · 2.3.0 · сборка 22
 
 Клиент для телефонов ARM64 с Android 10 и новее. Клиент создаёт VPN через Android VpnService, работает без root и подключается по mTLS к серверу MultiPassport. Выходы VPN настраиваются на сервере. [Настройка сервера](../README.ru.md).
 
