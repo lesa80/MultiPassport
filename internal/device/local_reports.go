@@ -30,7 +30,17 @@ type LocalReport struct {
 	Up, Down  int64
 }
 
+// DirectTraffic belongs to one capture session. It counts only the physical
+// socket of a selected direct step, never a proxy fallback or the reports.
+type DirectTraffic struct {
+	Down, Up atomic.Uint64
+}
+
+// TrackDirect must be called before the first Open.
+func (r *GroupFlows) TrackDirect(t *DirectTraffic) { r.reports.traffic = t }
+
 type measuredSocket struct {
+	traffic *DirectTraffic
 	net.Conn
 	up, down atomic.Int64
 	end      chan struct{}
@@ -40,11 +50,17 @@ type measuredSocket struct {
 func (m *measuredSocket) Read(b []byte) (int, error) {
 	n, err := m.Conn.Read(b)
 	m.down.Add(int64(n))
+	if m.traffic != nil {
+		m.traffic.Down.Add(uint64(n))
+	}
 	return n, err
 }
 func (m *measuredSocket) Write(b []byte) (int, error) {
 	n, err := m.Conn.Write(b)
 	m.up.Add(int64(n))
+	if m.traffic != nil {
+		m.traffic.Up.Add(uint64(n))
+	}
 	return n, err
 }
 func (m *measuredSocket) CloseWrite() error {
@@ -67,8 +83,9 @@ type reportJob struct {
 // One bounded queue per capture worker or HTTP listener. A slow or
 // unreachable control plane never blocks the media socket.
 type localReports struct {
-	once sync.Once
-	jobs chan reportJob
+	traffic *DirectTraffic
+	once    sync.Once
+	jobs    chan reportJob
 }
 
 func (q *localReports) send(c Client, data LocalReport) {
@@ -115,7 +132,7 @@ func (q *localReports) track(c Client, d Decision, conn net.Conn, err error) net
 		q.send(c, data)
 		return conn
 	}
-	m := &measuredSocket{Conn: conn, end: make(chan struct{})}
+	m := &measuredSocket{Conn: conn, traffic: q.traffic, end: make(chan struct{})}
 	q.send(c, data)
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)

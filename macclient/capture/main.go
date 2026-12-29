@@ -23,7 +23,8 @@ import (
 
 type utun struct {
 	*os.File
-	closed chan struct{}
+	closed  chan struct{}
+	traffic *trafficCounters
 }
 
 func (u utun) Read(p []byte) (int, error) {
@@ -34,6 +35,8 @@ func (u utun) Read(p []byte) (int, error) {
 			return 0, err
 		}
 		if n > 4 && (binary.BigEndian.Uint32(p) == 2 && p[4]>>4 == 4 || binary.BigEndian.Uint32(p) == 30 && p[4]>>4 == 6) {
+			// Packets read from the kernel are outgoing from the Mac.
+			u.traffic.up.Add(uint64(n - 4))
 			return n - 4, nil
 		}
 	}
@@ -51,6 +54,9 @@ func (u utun) Write(p []byte) (int, error) {
 		return 0, errors.New("неизвестная версия IP")
 	}
 	n, err := u.File.Write(p)
+	if err == nil && n == len(p) {
+		u.traffic.down.Add(uint64(n - 4))
+	}
 	return max(0, n-4), err
 }
 
@@ -119,7 +125,11 @@ func run() error {
 	if os.Args[1] == "managed" {
 		h.SystemOwner = newOwnerChannel(os.Stdout, os.Stdout).systemOwner
 	}
-	u := utun{os.Stdin, make(chan struct{})}
+	var counters trafficCounters
+	u := utun{os.Stdin, make(chan struct{}), &counters}
+	if os.Args[1] == "managed" {
+		h.Flows.TrackDirect(&counters.direct)
+	}
 	link, err := iobased.New(u, 1500, 4)
 	if err != nil {
 		return err
@@ -132,6 +142,9 @@ func run() error {
 	// The supervisor waits for this record before installing any routes.
 	if err = json.NewEncoder(os.Stdout).Encode(p); err != nil {
 		return err
+	}
+	if os.Args[1] == "managed" {
+		go counters.stream(os.Stderr, u.closed)
 	}
 	time.Sleep(2 * time.Second)
 	return watch(h, s, p, u.closed)

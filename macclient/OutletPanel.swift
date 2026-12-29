@@ -39,7 +39,7 @@ struct OutletPanel: View {
                             .font(.system(size:12)).monospacedDigit().foregroundStyle(detailColor)
                     }
                 }
-                .help("Сервер учитывает данные этого Mac без заголовков туннеля и прямых соединений с устройства. Итоги могут отличаться от общих.")
+                .help("«Без прокси» учитывает прямые соединения этого Mac внутри TUN. Остальные выходы измеряет сервер. Заголовки IP в панель не входят.")
                 Spacer(minLength:0)
                 Toggle("Сбор",isOn:$monitor.enabled)
                     .toggleStyle(.switch).controlSize(.small)
@@ -47,12 +47,19 @@ struct OutletPanel: View {
                     .help("Выключение сбросит итоги по выходам. Общие счётчики продолжат работать.")
             }.padding(.horizontal,18).padding(.top,20).padding(.bottom,8)
 
-            if monitor.status.isEmpty {
+            if monitor.status.isEmpty || monitor.direct != nil {
                 ScrollView {
                     VStack(alignment:.leading,spacing:18) {
-                        section("Очередь",queue,numbered:true)
-                        section("Только для правил",rules)
-                        section("Отключённые",disabled)
+                        if monitor.status.isEmpty {
+                            section("Очередь",queue,numbered:true)
+                            section("Только для правил",rules)
+                        } else {
+                            Text(monitor.status).font(.callout).foregroundStyle(detailColor)
+                        }
+                        if let direct = monitor.direct {
+                            section("С устройства",[ClientGroup(id:"",name:"Без прокси")],direct:direct)
+                        }
+                        if monitor.status.isEmpty { section("Отключённые",disabled) }
                     }
                     .padding(.horizontal,14).padding(.top,12).padding(.bottom,18)
                 }.scrollBounceBehavior(.basedOnSize)
@@ -73,7 +80,7 @@ struct OutletPanel: View {
         .background(Color(nsColor:.windowBackgroundColor).overlay(Color.primary.opacity(0.032)))
     }
 
-    @ViewBuilder private func section(_ title:String,_ groups:[ClientGroup],numbered:Bool = false) -> some View {
+    @ViewBuilder private func section(_ title:String,_ groups:[ClientGroup],numbered:Bool = false,direct:OutletReading? = nil) -> some View {
         if !groups.isEmpty {
             VStack(alignment:.leading,spacing:7) {
                 Text(title).font(.system(size:12,weight:.semibold)).foregroundStyle(detailColor)
@@ -81,7 +88,7 @@ struct OutletPanel: View {
                 VStack(spacing:0) {
                     ForEach(Array(groups.enumerated()),id:\.element.id) { index,group in
                         if index > 0 { Divider().padding(.horizontal,14) }
-                        OutletRow(group:group,rank:numbered ? index + 1 : nil,reading:monitor.readings[group.id])
+                        OutletRow(group:group,rank:numbered ? index + 1 : nil,reading:direct ?? monitor.readings[group.id], isDirect:direct != nil)
                     }
                 }
                 .background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:14))
@@ -95,11 +102,13 @@ private struct OutletRow: View {
     let group: ClientGroup
     let rank: Int?
     let reading: OutletReading?
+    let isDirect: Bool
     @Environment(\.colorScheme) private var scheme
 
     private var status: (label:String, icon:String, color:Color) {
         switch reading?.availability {
         case .active: return ("Активен","waveform",TrafficDirection.download.color(scheme))
+        case .ready where isDirect: return ("Нет трафика","minus.circle",.secondary)
         case .ready: return ("Доступен","checkmark.circle",.secondary)
         case .unavailable: return ("Нет маршрута","exclamationmark.triangle",.orange)
         case .paused: return ("Пауза","pause.circle",.orange)

@@ -1,9 +1,29 @@
 import Foundation
 
 @main struct TrafficTest {
-    static func main() {
+    @MainActor static func main() throws {
         var meter = TrafficMeter()
-        precondition(TunnelBytes.read(index: 0) == nil)
+        let traffic = TunnelTraffic()
+        let frame = try JSONDecoder().decode(CaptureFrame.self,from:Data(#"{"Nanos":2000000000,"Down":5000000000,"Up":800,"DirectDown":120,"DirectUp":20}"#.utf8))
+        traffic.begin()
+        traffic.receive(frame,followingServer:true)
+        precondition(traffic.meter.download == nil)
+        traffic.sample()
+        precondition(traffic.meter.download == 2_500_000_000 && traffic.meter.upload == 400)
+        precondition(traffic.direct.download == 60 && traffic.direct.upload == 10)
+        traffic.resetDirect()
+        traffic.receive(frame,followingServer:false)
+        traffic.receive(.init(nanos:4_000_000_000,down:5_000_000_200,up:950,directDown:150,directUp:30),followingServer:false)
+        precondition(traffic.direct.total == TunnelBytes(received:30,sent:10))
+        precondition(traffic.meter.download == 100 && traffic.meter.upload == 75)
+        traffic.end()
+        precondition(traffic.meter.total?.sent == 950 && traffic.meter.download == nil)
+        traffic.begin()
+        precondition(traffic.meter.total == TunnelBytes() && traffic.direct.total == TunnelBytes())
+        traffic.begin(after:frame)
+        traffic.receive(.init(nanos:4_000_000_000,down:5_000_000_200,up:950,directDown:150,directUp:30),followingServer:false)
+        precondition(traffic.meter.total == TunnelBytes(received:200,sent:150))
+        precondition(traffic.direct.download == 15 && traffic.direct.upload == 5)
         meter.sample(nil, at: 0)
         precondition(meter.total == nil)
         let base: UInt64 = 16_000_000_000

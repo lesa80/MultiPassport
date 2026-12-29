@@ -54,6 +54,10 @@ func line(label string, ico fyne.Resource, f func()) *widget.Button {
 	return b
 }
 func (u *ui) render() {
+	if u.trafficCancel != nil {
+		u.trafficCancel()
+		u.trafficCancel = nil
+	}
 	u.pathGeneration++
 	if u.pathCancel != nil {
 		u.pathCancel()
@@ -106,6 +110,8 @@ func (u *ui) render() {
 		body = container.NewCenter(container.NewVBox(title("Привязка устройства"), widget.NewProgressBarInfinite()))
 	case u.page == "add" || len(rows) == 0:
 		body = u.add(len(rows) > 0)
+	case u.page == "traffic" && u.active != nil && u.p != nil:
+		body = container.NewBorder(header("Трафик"), nil, nil, nil, container.NewVScroll(u.trafficView(true, nil)))
 	case u.page == "servers":
 		list := container.NewVBox()
 		type detailRow struct {
@@ -242,6 +248,7 @@ func (u *ui) render() {
 			if device.ExternalEndpoint(u.active.c.Endpoint) {
 				location = "Через интернет"
 			}
+			content.Add(u.trafficView(false, goPage("traffic")))
 			content.Add(serverLine(name, location, goPage("servers")))
 			if u.p.tun == nil && u.p.addr.IsValid() {
 				content.Add(u.copyProxy())

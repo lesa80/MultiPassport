@@ -65,11 +65,14 @@ internal fun SessionTraffic() {
     TrafficPair(data.tun, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
 }
 
-internal fun Choices.visibleExits(): List<Pair<Lane, List<Group>>> {
+internal fun Choices.visibleExits(rows: Map<String, TrafficReading> = emptyMap()): List<Pair<Lane, List<Group>>> {
     val byID = groups.associateBy { it.id }
     return listOf(
         Lane.QUEUE to active.mapNotNull { byID[it] },
         Lane.RULES to groups.filter { lane(it.id) == Lane.RULES },
+        Lane.OFF to groups.filter { group ->
+            lane(group.id) == Lane.OFF && rows[group.id]?.total?.let { it.up > 0 || it.down > 0 } == true
+        },
     ).filter { it.second.isNotEmpty() }
 }
 
@@ -99,18 +102,29 @@ private fun TrafficScreen(screen: Screen, back: () -> Unit) {
                 Switch(checked = collect, onCheckedChange = { TrafficFeed.toggle(ctx, it) },
                     modifier = Modifier.semantics { contentDescription = "Сбор по выходам" })
             }
+            if (collect && online && data.direct != null) {
+                Surface(shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Без прокси", fontWeight = FontWeight.SemiBold)
+                        Text("Напрямую с устройства · уже входит в трафик туннеля",
+                            style = MaterialTheme.typography.bodySmall, color = ink.onSurfaceVariant)
+                        Spacer(Modifier.height(10.dp))
+                        TrafficPair(data.direct)
+                    }
+                }
+            }
             val hint = when {
                 !collect -> "Сбор выключен. Общие счётчики туннеля продолжают работать при подключении."
                 !online -> "Подключитесь к серверу, чтобы увидеть трафик."
                 data.phase == "retry" -> "Нет данных по выходам. Повторим автоматически. Нужен сервер от rc.9 и доступ к статистике."
                 data.phase != "live" -> "Получаем данные сервера…"
-                screen.groups.visibleExits().isEmpty() -> "Для устройства нет доступных выходов."
+                screen.groups.visibleExits(data.rows).isEmpty() -> "Для устройства нет доступных выходов."
                 else -> null
             }
             if (hint != null) Text(hint, color = ink.onSurfaceVariant)
             else {
-                for ((lane, groups) in screen.groups.visibleExits()) {
-                    Text(lane.title, color = ink.primary, style = MaterialTheme.typography.labelLarge)
+                for ((lane, groups) in screen.groups.visibleExits(data.rows)) {
+                    Text(if (lane == Lane.OFF) "Вне очереди · по явным правилам" else lane.title, color = ink.primary, style = MaterialTheme.typography.labelLarge)
                     groups.forEachIndexed { i, g ->
                         val r = data.rows[g.id]
                         Surface(shape = RoundedCornerShape(18.dp)) {
@@ -131,7 +145,7 @@ private fun TrafficScreen(screen: Screen, back: () -> Unit) {
                         }
                     }
                 }
-                Text("Выходы учитывают данные приложений с начала сбора. Туннель включает служебные данные. При выключении сбора или повторном подключении к статистике отсчёт по выходам начинается заново.",
+                Text("Выходы учитывают данные приложений с начала сбора. Туннель включает служебные данные. При повторном подключении к статистике сервер начинает отсчёт заново. Выключение сбора сбрасывает всю разбивку.",
                     style = MaterialTheme.typography.bodySmall, color = ink.onSurfaceVariant)
             }
         }

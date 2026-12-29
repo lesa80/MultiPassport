@@ -107,9 +107,10 @@ func (s *outletStream) listen(ctx context.Context, watch watchFunc) {
 func (e *Engine) Traffic(enabled bool) string {
 	frame, phase, epoch := e.outlets.sample(e.ctx, enabled, e.client.WatchOutlets)
 	data, _ := json.Marshal(struct {
-		Down, Up, Epoch int64
-		Phase           string
-		Frame           *device.OutletSample
-	}{e.tun.down.Load(), e.tun.up.Load(), epoch, phase, frame})
+		DirectDown, DirectUp uint64
+		Down, Up, Epoch      int64
+		Phase                string
+		Frame                *device.OutletSample
+	}{e.direct.Down.Load(), e.direct.Up.Load(), e.tun.down.Load(), e.tun.up.Load(), epoch, phase, frame})
 	return string(data)
 }

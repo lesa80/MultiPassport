@@ -12,7 +12,7 @@ for part in Traffic NetworkMonitor TUNPreferences SessionRecords ConnectionState
     "build/${part}Test"
 done
 swiftc -module-cache-path "$PWD/build/SwiftCache" macclient/{Traffic,OutletMonitor,TUNController,TUNPreferences,GroupPreferences,SessionRecords,ConnectionState,NetworkMonitor,RecoveryTest}.swift -o build/RecoveryTest
-swiftc -module-cache-path "$PWD/build/SwiftCache" macclient/{OutletMonitor,SessionRecords,OutletMonitorTest}.swift -o build/OutletMonitorTest
+swiftc -module-cache-path "$PWD/build/SwiftCache" macclient/{Traffic,OutletMonitor,SessionRecords,OutletMonitorTest}.swift -o build/OutletMonitorTest
 build/OutletMonitorTest
 suite="local.multipassport.recovery.$(uuidgen)"
 build/RecoveryTest "$suite" fail

@@ -172,7 +172,7 @@ func TestCONNECT(t *testing.T) {
 		t.Fatal(err, "unknown owner allowed")
 	}
 	res.Body.Close()
-	_, yes, reader := try("browser.exe")
+	measured, yes, reader := try("browser.exe")
 	defer yes.Close()
 	res, err = http.ReadResponse(reader, nil)
 	if err != nil || res.StatusCode != 200 {
@@ -189,6 +189,10 @@ func TestCONNECT(t *testing.T) {
 	}
 	if _, err = reader.ReadByte(); err != io.EOF {
 		t.Fatal("shared stream survived change", err)
+	}
+	total, direct := measured.totals()
+	if total.Down != 5 || total.Up != 5 || direct.Down != 0 || direct.Up != 0 {
+		t.Fatal(total, direct)
 	}
 }
 func TestScreens(t *testing.T) {
@@ -234,7 +238,10 @@ func TestScreens(t *testing.T) {
 	snap("home")
 	u.active = &upstream{c: device.Client{Endpoint: "192.0.2.1:18784"}, s: profile()}
 	u.cancel = func() {}
-	u.p = &proxy{addr: netip.MustParseAddrPort("127.0.0.1:51821")}
+	// Snapshot only, no live statistics workers.
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	u.p = &proxy{ctx: ctx, addr: netip.MustParseAddrPort("127.0.0.1:51821")}
 	snap("connected")
 	u.p.tun = &tunnel{}
 	u.p.mode.scope = "full"
@@ -247,6 +254,14 @@ func TestScreens(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap("mixed")
+	u.page = "traffic"
+	snap("traffic")
+	// The headless Fyne driver runs Do synchronously on the worker.
+	// Use the saved endpoint to keep this snapshot deterministic and offline.
+	u.active.c.Endpoint = "192.0.2.1:18784"
 	u.page = "servers"
 	snap("servers")
+	if u.pathCancel != nil {
+		t.Fatal("unexpected network probe during snapshot")
+	}
 }

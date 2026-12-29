@@ -45,6 +45,8 @@ struct OutletReading {
 }
 
 @MainActor final class OutletMonitor: ObservableObject {
+    let traffic = TunnelTraffic()
+    @Published private(set) var direct: OutletReading?
     @Published private(set) var readings: [String:OutletReading] = [:]
     @Published private(set) var status = "Подключитесь к серверу"
     @Published private(set) var started: Date?
@@ -58,6 +60,20 @@ struct OutletReading {
     private var worker: Process?
     private var task: Task<Void,Never>?
 
+    func receive(_ frame: CaptureFrame) {
+        guard active else { return }
+        if traffic.receive(frame, followingServer:started != nil), enabled {
+            publishDirect()
+        }
+    }
+
+    private func publishDirect() {
+        let meter = traffic.direct
+        guard let total = meter.total else { return }
+        direct = OutletReading(row:.init(down:total.received, up:total.sent, state:"ready"),
+                               down:meter.download, up:meter.upload)
+    }
+
     func setActive(_ active: Bool) {
         self.active = active
         restart()
@@ -69,6 +85,8 @@ struct OutletReading {
         if let worker, worker.isRunning { worker.terminate() }
         worker = nil
         readings = [:]
+        direct = nil
+        traffic.resetDirect()
         started = nil
         status = enabled ? "Подключитесь к серверу" : "Сбор выключен"
         guard active, enabled else { return }
@@ -102,7 +120,12 @@ struct OutletReading {
         for await data in sessionRecords(out.fileHandleForReading) {
             guard !Task.isCancelled, worker === process,
                   let frame = try? JSONDecoder().decode(OutletFrame.self,from:data) else { return }
-            if previous == nil { started = Date() }
+            if previous == nil {
+                started = Date()
+                traffic.resetDirect()
+            }
+            traffic.sample()
+            publishDirect()
             readings = OutletReading.readings(frame,after:previous)
             status = readings.isEmpty ? "Нет доступных выходов" : ""
             previous = frame

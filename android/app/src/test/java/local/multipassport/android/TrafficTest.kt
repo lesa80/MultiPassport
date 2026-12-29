@@ -24,10 +24,31 @@ class TrafficTest {
         assertTrue(meter.sample(5000, Transfer(100,200), "off", 2, 0, emptyMap()).rows.isEmpty())
     }
 
+    @Test fun directIsASubsetAndStaleRatesExpire() {
+        val meter = TrafficMeter()
+        fun tick(t: Long, n: Long, epoch: Long = 1, phase: String = "live") =
+            meter.sample(t, Transfer(48_000_000 * n, 24_000_000 * n), phase, epoch, 2000,
+                mapOf("a" to Transfer(500, 20)), Transfer(12_000_000 * n, 6_000_000 * n))
+        tick(1000, 1)
+        val data = tick(3000, 2)
+        assertEquals(24_000_000.0, data.tun!!.down!!, 0.01)
+        assertEquals(12_000_000.0, data.tun.up!!, 0.01)
+        assertEquals(6_000_000.0, data.direct!!.down!!, 0.01)
+        assertEquals(3_000_000.0, data.direct.up!!, 0.01)
+        val wake = tick(14000, 3, epoch = 2)
+        assertNull(wake.tun!!.down)
+        assertNull(wake.direct!!.up)
+        assertEquals(24_000_000L, wake.direct.total.down)
+        assertNull(tick(16000, 4, phase = "off").direct)
+        assertEquals(0L, tick(18000, 5, epoch = 2).direct!!.total.down)
+    }
+
     @Test fun labelsAndDisplayOrder() {
         val c = Choices(listOf(Group("a","A"), Group("b","B"), Group("c","C"), Group("d","D")),
             setOf("a","b","c"), listOf("a","b","c"), listOf("c","a","b"), setOf("a"))
         assertEquals(listOf("c","b","d"), c.visibleExits().flatMap { it.second }.map { it.id })
+        val counts = mapOf("a" to TrafficReading(Transfer(15, 0), null, null))
+        assertEquals(Lane.OFF, c.visibleExits(counts).last().first)
         assertEquals("Пауза", TrafficReading(Transfer(100,0,"paused"), 25.0, null).label)
         assertEquals("—", amount(null))
         assertEquals("0 Б", amount(0.0))

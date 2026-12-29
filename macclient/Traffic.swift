@@ -1,22 +1,21 @@
 import Foundation
-import Darwin
 import Combine
 
 struct TunnelBytes: Equatable {
     var received: UInt64 = 0
     var sent: UInt64 = 0
+}
 
-    // The link MIB returns 64-bit counters once per interface, regardless
-    // of how many IPv4 and IPv6 addresses the tunnel has.
-    static func read(index: UInt32) -> TunnelBytes? {
-        guard index > 0, index <= Int32.max else { return nil }
-        var mib: [Int32] = [CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFDATA, Int32(index), IFDATA_GENERAL]
-        var link = ifmibdata()
-        var size = MemoryLayout.size(ofValue: link)
-        guard sysctl(&mib, 6, &link, &size, nil, 0) == 0,
-              size == MemoryLayout.size(ofValue: link) else { return nil }
-        return TunnelBytes(received: link.ifmd_data.ifi_ibytes, sent: link.ifmd_data.ifi_obytes)
+// Monotonic time in the worker, independent of UI stalls and wall clock changes.
+struct CaptureFrame: Decodable {
+    let nanos, down, up, directDown, directUp: UInt64
+    enum CodingKeys: String, CodingKey {
+        case nanos = "Nanos", down = "Down", up = "Up"
+        case directDown = "DirectDown", directUp = "DirectUp"
     }
+    var time: TimeInterval { Double(nanos) / 1e9 }
+    var tunnel: TunnelBytes { .init(received:down, sent:up) }
+    var direct: TunnelBytes { .init(received:directDown, sent:directUp) }
 }
 
 struct TrafficMeter {
@@ -60,34 +59,46 @@ struct TrafficMeter {
 
 @MainActor final class TunnelTraffic: ObservableObject {
     @Published private(set) var meter = TrafficMeter()
-    private var index: UInt32 = 0
-    private var task: Task<Void, Never>?
+    private(set) var direct = TrafficMeter()
+    private var latest: CaptureFrame?
+    private var lastSample: TimeInterval = 0
 
-    func begin(device: String) {
+    func begin(after baseline: CaptureFrame? = nil) {
         clear()
-        guard device.hasPrefix("utun") else { return }
-        index = if_nametoindex(device)
-        guard index != 0 else { return }
-        sample()
-        task = Task { [weak self] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard let self, !Task.isCancelled else { return }
-                self.sample()
-            }
-        }
+        latest = baseline
+        lastSample = baseline?.time ?? 0
+        meter.sample(baseline?.tunnel ?? TunnelBytes(), at:lastSample)
+        resetDirect()
     }
 
-    private func sample() {
-        meter.sample(TunnelBytes.read(index: index), at: ProcessInfo.processInfo.systemUptime)
+    func resetDirect() {
+        direct = TrafficMeter()
+        direct.sample(latest?.direct ?? TunnelBytes(), at:latest?.time ?? 0)
+    }
+
+    // Align the visible readings with the two-second server stream. If
+    // disabled or interrupted, the tunnel continues on its own clock.
+    @discardableResult func receive(_ frame: CaptureFrame, followingServer: Bool) -> Bool {
+        guard frame.time > (latest?.time ?? 0) else { return false }
+        latest = frame
+        guard frame.time - lastSample >= (followingServer ? 2.75 : 1.99) else { return false }
+        sample()
+        return true
+    }
+
+    func sample() {
+        guard let frame = latest, frame.time > lastSample else { return }
+        lastSample = frame.time
+        meter.sample(frame.tunnel, at:frame.time)
+        direct.sample(frame.direct, at:frame.time)
     }
 
     func end() {
-        task?.cancel()
-        task = nil
-        if index != 0 { sample() }
-        index = 0
-        meter.sample(nil, at: 0)
+        sample()
+        meter.sample(nil, at:0)
+        latest = nil
+        lastSample = 0
+        direct = TrafficMeter()
     }
 
     func clear() {

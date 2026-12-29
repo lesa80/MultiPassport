@@ -230,7 +230,10 @@ func TestMTLS(t *testing.T) {
 	left, right := net.Pipe()
 	defer right.Close()
 	left.SetDeadline(time.Now().Add(time.Second))
-	measured := (&localReports{}).track(c.WithIdentity(signed), Decision{Target: "example.org:443", App: "Browser", Network: "tcp4", Interface: "en3"}, left, nil)
+	var localFlows GroupFlows
+	var direct DirectTraffic
+	localFlows.TrackDirect(&direct)
+	measured := localFlows.reports.track(c.WithIdentity(signed), Decision{Target: "example.org:443", App: "Browser", Network: "tcp4", Interface: "en3"}, left, nil)
 	go func() { io.ReadFull(right, make([]byte, 3)); right.Write([]byte("pong")) }()
 	if _, e := measured.Write([]byte("ask")); e != nil {
 		t.Fatal(e)
@@ -239,6 +242,9 @@ func TestMTLS(t *testing.T) {
 		t.Fatal(e)
 	}
 	measured.Close()
+	if direct.Up.Load() != 3 || direct.Down.Load() != 4 {
+		t.Fatal("wrong direct traffic")
+	}
 	var id string
 	for i := 0; i < 2; i++ {
 		select {

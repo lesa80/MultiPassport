@@ -19,6 +19,7 @@ import (
 // the same generation, including after Stop, a server switch, or exit.
 type ui struct {
 	pathCancel     context.CancelFunc
+	trafficCancel  context.CancelFunc
 	pathGeneration int
 	cameraCancel   context.CancelFunc
 	cameraBox      dialog.Dialog
@@ -41,6 +42,10 @@ type ui struct {
 }
 
 func (u *ui) shutdown() {
+	if u.trafficCancel != nil {
+		u.trafficCancel()
+		u.trafficCancel = nil
+	}
 	u.stopCamera()
 	u.gen++
 	if u.panelCancel != nil {
