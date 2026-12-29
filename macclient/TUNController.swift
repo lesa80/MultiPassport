@@ -31,14 +31,14 @@ struct TUNReport: Decodable {
 }
 
 @MainActor final class TUNController: ObservableObject {
-    let traffic = TunnelTraffic()
+    var traffic: TunnelTraffic { outlets.traffic }
     let outlets = OutletMonitor()
     typealias Phase = ConnectionPhase
     @Published private(set) var phase: Phase = .off {
         didSet {
             if oldValue != phase {
                 if oldValue == .connected { traffic.end(); outlets.setActive(false) }
-                if phase == .connected { traffic.begin(device:device); outlets.setActive(!device.isEmpty) }
+                if phase == .connected { traffic.begin(after:captureFrame); outlets.setActive(!device.isEmpty) }
                 Logger(subsystem:"local.multipassport.client2", category:"session")
                     .notice("TUN \(String(describing: self.phase), privacy: .public)")
             }
@@ -195,6 +195,7 @@ struct TUNReport: Decodable {
     private var helper: TunnelConnection?
     private var session = UUID()
     private var capture: Process?
+    private var captureFrame: CaptureFrame?
 
     // Run networking in the same app context as the successful preview.
     // Only the authenticated root helper may offer a tunnel descriptor.
@@ -211,16 +212,29 @@ struct TUNReport: Decodable {
         worker.arguments = ["managed", plannedFull ? "full" : "scoped"]
         worker.standardInput = FileHandle.nullDevice
         worker.standardOutput = socket
-        worker.standardError = FileHandle.nullDevice
+        let stats = Pipe()
+        worker.standardError = stats
         do {
             try worker.run()
+            captureFrame = nil
             capture = worker
+            let records = sessionRecords(stats.fileHandleForReading)
+            Task { [weak self, weak worker] in
+                let decoder = JSONDecoder()
+                for await record in records {
+                    guard let self, let worker, self.session == key, self.capture === worker else { return }
+                    guard let frame = try? decoder.decode(CaptureFrame.self, from:record) else { continue }
+                    self.captureFrame = frame
+                    if self.phase == .connected { self.outlets.receive(frame) }
+                }
+            }
         } catch { detail = error.localizedDescription }
     }
 
     private func endCapture() {
         if let capture, capture.isRunning { capture.terminate() }
         capture = nil
+        captureFrame = nil
     }
     private var plannedFull = false
     private var takeover = false

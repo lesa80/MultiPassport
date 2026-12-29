@@ -24,6 +24,7 @@ internal data class Traffic(
     val tun: TrafficReading? = null,
     val phase: String = "waiting",
     val rows: Map<String, TrafficReading> = emptyMap(),
+    val direct: TrafficReading? = null,
 )
 
 internal fun amount(bytes: Double?): String {
@@ -42,28 +43,49 @@ internal fun amount(bytes: Double?): String {
 internal class TrafficMeter {
     private var oldTime = 0L
     private var oldTun: Transfer? = null
+    private var directBase: Transfer? = null
+    private var oldDirect: Transfer? = null
+    private var lastFrameTime = 0L
     private var oldEpoch = -1L
     private var oldMillis = 0L
     private var oldRows = emptyMap<String, TrafficReading>()
 
     private fun reading(now: Transfer, old: Transfer?, ms: Long): TrafficReading {
-        if (old == null || ms <= 0 || old.down > now.down || old.up > now.up)
+        if (old == null || ms !in 1L..3000L || old.down > now.down || old.up > now.up)
             return TrafficReading(now, null, null)
         return TrafficReading(now, (now.down - old.down) * 1000.0 / ms, (now.up - old.up) * 1000.0 / ms)
     }
 
-    fun sample(time: Long, tun: Transfer, phase: String, epoch: Long, millis: Long, rows: Map<String, Transfer>): Traffic {
-        val local = reading(tun, oldTun, time - oldTime)
+    fun sample(time: Long, tun: Transfer, phase: String, epoch: Long, millis: Long, rows: Map<String, Transfer>,
+               direct: Transfer = Transfer(0, 0)): Traffic {
+        val elapsed = time - oldTime
+        val reset = phase == "off" || epoch != oldEpoch || millis < oldMillis
+        // Local collection is independent of the remote subscription. A delayed
+        // first server frame must not discard bytes sent while the screen was hidden.
+        if (phase == "off") {
+            directBase = null
+            oldDirect = null
+        }
+        val localDirect = if (phase == "off") null else {
+            val base = directBase?.takeIf { it.down <= direct.down && it.up <= direct.up }
+                ?: direct.also { directBase = it }
+            val delta = Transfer(direct.down - base.down, direct.up - base.up, "ready")
+            reading(delta, oldDirect, elapsed).also { oldDirect = delta }
+        }
+        val local = reading(tun, oldTun, elapsed)
         oldTime = time
         oldTun = tun
         // The server emits every two seconds, independently of our local clock.
-        if (phase != "live" || epoch != oldEpoch || millis < oldMillis) oldRows = emptyMap()
+        if (phase != "live" || reset) oldRows = emptyMap()
         if (phase == "live" && (oldRows.isEmpty() || millis != oldMillis)) {
+            lastFrameTime = time
             oldRows = rows.mapValues { (id, row) -> reading(row, oldRows[id]?.total, millis - oldMillis) }
         }
         oldEpoch = epoch
         oldMillis = millis
-        return Traffic(local, phase, oldRows)
+        val current = if (time - lastFrameTime <= 3000) oldRows
+            else oldRows.mapValues { TrafficReading(it.value.total, null, null) }
+        return Traffic(local, phase, current, localDirect)
     }
 
     fun decode(raw: String): Traffic {
@@ -75,7 +97,8 @@ internal class TrafficMeter {
             Transfer(r.getLong("down"), r.getLong("up"), r.optString("state"))
         }.orEmpty()
         return sample(elapsedRealtime(), Transfer(data.getLong("Down"), data.getLong("Up")),
-            data.getString("Phase"), data.getLong("Epoch"), frame?.getLong("millis") ?: 0L, values)
+            data.getString("Phase"), data.getLong("Epoch"), frame?.getLong("millis") ?: 0L, values,
+            Transfer(data.getLong("DirectDown"), data.getLong("DirectUp")))
     }
 }
 
@@ -106,7 +129,7 @@ internal object TrafficFeed {
                             .getOrElse { Traffic(phase = "retry") }
                         currentCoroutineContext().ensureActive()
                         latest.value = sample
-                        if (shown) delay(1000)
+                        if (shown) delay(2000)
                     } while (shown)
                 }
         } finally {

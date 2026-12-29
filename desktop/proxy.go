@@ -50,6 +50,8 @@ func connect(ctx context.Context, dir string, v device.KeyStore, lookup func(con
 }
 
 type proxy struct {
+	traffic byteCounters
+	direct  device.DirectTraffic
 	budget  *flowBudget
 	tun     *tunnel
 	mode    mode
@@ -95,6 +97,7 @@ func (b *flowBudget) listen(ctx context.Context, dir string, u *upstream, who fu
 	}
 	p := &proxy{budget: b, ctx: ctx, dir: dir, addr: ln.Addr().(*net.TCPAddr).AddrPort(), owner: who, slots: make(chan struct{}, 64)}
 	p.flows.Dir = dir
+	p.flows.TrackDirect(&p.direct)
 	p.current.Store(u)
 	srv := &http.Server{Handler: p, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096, BaseContext: func(net.Listener) context.Context { return ctx }}
 	context.AfterFunc(ctx, func() { srv.Close() })
@@ -157,5 +160,5 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, err = io.WriteString(local, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 		return
 	}
-	device.Relay(local, rw.Reader, f.Remote)
+	device.Relay(local, rw.Reader, &meteredRemote{f.Remote, &p.traffic})
 }

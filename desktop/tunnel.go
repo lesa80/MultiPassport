@@ -50,7 +50,8 @@ func plan(s device.Session) (mode, error) {
 // Named pipes are byte streams. One write carries exactly one IP packet.
 type packetPipe struct {
 	io.ReadWriteCloser
-	mu sync.Mutex
+	mu    sync.Mutex
+	meter *byteCounters
 }
 
 func (p *packetPipe) Read(b []byte) (int, error) {
@@ -62,7 +63,11 @@ func (p *packetPipe) Read(b []byte) (int, error) {
 	if n < 20 || n > len(b) || n > 1500 {
 		return 0, errors.New("неверная длина IP-пакета")
 	}
-	return io.ReadFull(p.ReadWriteCloser, b[:n])
+	count, err := io.ReadFull(p.ReadWriteCloser, b[:n])
+	if p.meter != nil && err == nil {
+		p.meter.up.Add(int64(count))
+	}
+	return count, err
 }
 func (p *packetPipe) Write(b []byte) (int, error) {
 	if len(b) < 20 || len(b) > 1500 {
@@ -80,10 +85,15 @@ func (p *packetPipe) Write(b []byte) (int, error) {
 	if n != len(data) {
 		return 0, io.ErrShortWrite
 	}
+	if p.meter != nil {
+		p.meter.down.Add(int64(len(b)))
+	}
 	return len(b), nil
 }
 
 type tunnel struct {
+	traffic byteCounters
+	direct  device.DirectTraffic
 	budget  *flowBudget
 	ctx     context.Context
 	dir     string
@@ -113,6 +123,7 @@ func (t *tunnel) replace(up *upstream) {
 		Admit: t.budget.admitTUN,
 	}
 	h.Flows.Dir = t.dir
+	h.Flows.TrackDirect(&t.direct)
 	if !t.names.Full {
 		h.OtherDNS = otherDNS
 	}
@@ -128,12 +139,12 @@ func (b *flowBudget) openTunnel(ctx context.Context, dir string, up *upstream, m
 	if e != nil {
 		return nil, e
 	}
-	link, e := iobased.New(&packetPipe{ReadWriteCloser: raw}, 1500, 0)
+	t := &tunnel{budget: b, ctx: ctx, dir: dir, names: packet.NewNames(up.s, m.scope == "full"), done: make(chan struct{})}
+	link, e := iobased.New(&packetPipe{ReadWriteCloser: raw, meter: &t.traffic}, 1500, 0)
 	if e != nil {
 		raw.Close()
 		return nil, e
 	}
-	t := &tunnel{budget: b, ctx: ctx, dir: dir, names: packet.NewNames(up.s, m.scope == "full"), done: make(chan struct{})}
 	t.replace(up)
 	stack, e := core.CreateStack(&core.Config{LinkEndpoint: link, TransportHandler: t})
 	if e != nil {

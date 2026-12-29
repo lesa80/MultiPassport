@@ -25,6 +25,7 @@ import (
 // synthetic address table for applications which cached answers before roaming.
 type Engine struct {
 	tun         meteredTun
+	direct      device.DirectTraffic
 	outlets     outletStream
 	probe       *packet.Handler
 	dir         string
@@ -197,6 +198,7 @@ func (e *Engine) Start(fd int) error {
 	h := &packet.Handler{Names: e.names, Peer: netip.MustParseAddr("198.18.0.2"), Client: e.client, Dir: e.dir, Slots: make(chan struct{}, 128), Owner: proc(6), UDPOwner: proc(17), Emit: func(any) {}}
 	e.probe = h
 	h.Flows.Dir = e.dir
+	h.Flows.TrackDirect(&e.direct)
 	e.udpCtx, e.stopUDP = context.WithCancel(e.ctx)
 	h.UDPSession = e.datagramSession
 	stack, err := core.CreateStack(&core.Config{LinkEndpoint: link, TransportHandler: h})

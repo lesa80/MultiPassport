@@ -1,5 +1,11 @@
 # Changes
 
+## 2.3.0 · macOS Preview 51, Android 23 and Windows Preview 9
+
+- Show direct connections as part of the session total, including direct steps in mixed rules. Traffic outside MultiPassport is excluded.
+- Count IP packets in the macOS capture worker and exclude the macOS framing header. Show direct transfers separately on Android and retain their totals across server statistics reconnects.
+- Add Windows counters for tunnel packets and local CONNECT streams, an on-demand exit breakdown and an installer upgrade path from Preview 8.
+
 ## 2.3.0 · macOS Preview 50, Android 22 and Windows Preview 8
 
 - Forward managed VPN commands from the client web panel. Administrators can request a new sign-in without a 404 error. Server permissions and routing settings stay unchanged.
