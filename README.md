@@ -41,7 +41,7 @@ The Mac preview lacks Apple Developer ID signing and notarization. macOS may blo
 
 The source tree targets server 2.3.0, macOS build 51 and Android build 24. Windows x64 is at Preview 9.
 
-- **Android 24** lets you exclude individual apps from the VPN. For example, a camera app can use the camera’s Wi-Fi while other apps stay on the VPN.
+- **Android 24** lets you choose which apps bypass the VPN. The same exclusions apply to all servers on the device.
 - **macOS 51, Android 23 and Windows Preview 9** show direct traffic separately. It already counts toward session totals. Windows adds upload and download speeds, totals and a breakdown by exit.
 - **macOS 50, Android 22 and Windows Preview 8** fix the 404 error when administrators request a VPN sign-in from the web panel. Reopen the panel from the updated client.
 - **Server rc.10, macOS 49, Android 21 and Windows Preview 7** support a direct device connection at any position in an explicit rule or group. Earlier clients use only the server steps in mixed orders.
