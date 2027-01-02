@@ -1,6 +1,6 @@
 # Установка и обновление клиентов
 
-[macOS 15+ · Apple Silicon · Preview 51](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-51) · [Android 10+ · ARM64 · APK 23](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-23) · [Windows 10/11 x64 · Preview 9](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-9)
+[macOS 15+ · Apple Silicon · Preview 51](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-51) · [Android 10+ · ARM64 · APK 24](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-24) · [Windows 10/11 x64 · Preview 9](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-9)
 
 Для Windows скачайте [скрипт установки и контрольные суммы](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-9). Следуйте [инструкции для Windows](../desktop/README.md).
 

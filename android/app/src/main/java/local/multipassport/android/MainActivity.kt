@@ -60,6 +60,7 @@ private val Red = Color(0xffc43149)
 private enum class Page {
     HOME,
     GROUPS,
+    EXCLUSIONS,
     SERVER,
     ADD,
 }
@@ -365,7 +366,10 @@ class MainActivity : ComponentActivity() {
                             Column(
                                 Modifier.widthIn(max = 480.dp)
                                     .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
+                                    .then(
+                                        if (page == Page.EXCLUSIONS && registered) Modifier.fillMaxHeight()
+                                        else Modifier.verticalScroll(rememberScrollState())
+                                    )
                                     .padding(horizontal = 21.dp, vertical = 12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
@@ -391,6 +395,7 @@ class MainActivity : ComponentActivity() {
                                         when (page) {
                                             Page.HOME -> "MultiPassport"
                                             Page.GROUPS -> "Подключения"
+                                            Page.EXCLUSIONS -> "Исключения VPN"
                                             Page.SERVER -> "Серверы"
                                             Page.ADD -> "Добавить сервер"
                                         },
@@ -423,6 +428,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         Page.GROUPS -> GroupList(screen.groups) { page = Page.HOME }
+                                        Page.EXCLUSIONS -> ExclusionsScreen(screen.apps, ::vpnSettings) { page = Page.HOME }
                                         Page.SERVER -> Server(screen)
                                         Page.ADD -> Welcome()
                                     }
@@ -651,6 +657,10 @@ class MainActivity : ComponentActivity() {
                     else "Выбрать сервер",
                 ) {
                     go(Page.SERVER)
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+                Item("Исключения VPN", exclusionsDetail(exclusions(), screen.apps)) {
+                    go(Page.EXCLUSIONS)
                 }
                 val g = screen.groups
                 if (g.groups.isNotEmpty()) {
