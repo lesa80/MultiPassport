@@ -26,7 +26,7 @@ MultiPassport позволяет выбрать, через какую сеть 
 | --- | --- | --- |
 | Сервер Linux | Ubuntu или Pop!_OS от 22.04, amd64 или arm64 | [Сервер 2.3.0-rc.10 · DEB](https://github.com/lesa80/MultiPassport/releases/tag/v2.3.0-rc.10) |
 | [macOS](macclient/README.md) | macOS 15 и новее, Apple Silicon | [Preview 51 · PKG](https://github.com/lesa80/MultiPassport/releases/tag/macos-v2.3.0-51) |
-| [Android](android/README.md) | Android 10 и новее, ARM64 | [Сборка 23 · APK](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-23) |
+| [Android](android/README.md) | Android 10 и новее, ARM64 | [Сборка 24 · APK](https://github.com/lesa80/MultiPassport/releases/tag/android-v2.3.0-24) |
 | [Windows](desktop/README.md) | Windows 10 или 11, x64 | [Preview 9 · Установщик PowerShell](https://github.com/lesa80/MultiPassport/releases/tag/windows-v2.3.0-9) |
 
 У предварительной версии для Mac нет подписи Apple Developer ID и нотариального заверения. macOS может заблокировать установку. Перед установкой или заменой пилотной сборки прочитайте [инструкцию по проверке пакетов и обновлению](docs/client-installers.ru.md).
@@ -39,6 +39,7 @@ MultiPassport позволяет выбрать, через какую сеть 
 
 ## Что нового
 
+- **Android 24** позволяет исключать приложения из VPN. Например, приложение камеры может использовать Wi-Fi фотоаппарата, пока остальные приложения работают через VPN.
 - **macOS 51, Android 23 и Windows Preview 9** показывают «Без прокси» отдельно. Этот трафик уже входит в общий объём. На Windows появились скорость, объём и разбивка по выходам.
 - **macOS 50, Android 22 и Windows Preview 8** исправляют ошибку 404 при запросе входа в VPN. После обновления заново откройте веб-панель из клиента.
 - **Сервер rc.10, macOS 49, Android 21 и Windows Preview 7** поддерживают шаг «Без прокси» на любой позиции в порядке подключений правила или группы. В смешанных маршрутах старые клиенты пробуют только серверные выходы.

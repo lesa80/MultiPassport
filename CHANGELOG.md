@@ -1,5 +1,10 @@
 # Changes
 
+## 2.3.0 · Android 24
+
+- Choose which apps use the device network outside MultiPassport. The selection applies to all servers on that Android profile. Changing it rebuilds the active VPN and checks DNS.
+- Verify the app signature before applying an exclusion and suspend exclusions when Android blocks connections outside the VPN.
+
 ## 2.3.0 · macOS Preview 51, Android 23 and Windows Preview 9
 
 - Show direct connections as part of the session total, including direct steps in mixed rules. Traffic outside MultiPassport is excluded.

@@ -3,6 +3,7 @@ package local.multipassport.android
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.*
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock.elapsedRealtime
@@ -41,6 +42,7 @@ data class Screen(
     val serverName: String = "",
     val endpoint: String = "",
     val alwaysOn: Boolean = false,
+    val apps: VpnApps? = null,
 )
 
 object Client {
@@ -112,6 +114,16 @@ class TunnelService : VpnService() {
     }
     private val job = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wake = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var attachedApps: VpnApps? = null
+    private val appListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == EXCLUDED) wake.trySend(Unit)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        vpnPreferences.registerOnSharedPreferenceChangeListener(appListener)
+    }
+
     private val guard = Any()
     private val attaching = Any()
     private var current: EngineWorker? = null
@@ -250,6 +262,7 @@ class TunnelService : VpnService() {
                     info?.optString("ServerName") ?: previous.serverName,
                     if (phase == Phase.UP) info?.optString("Endpoint").orEmpty() else "",
                     alwaysOn,
+                    attachedApps,
                 )
             if (
                 phase != previous.phase ||
@@ -275,13 +288,15 @@ class TunnelService : VpnService() {
     private fun attach(e: Engine, n: Network, replace: Boolean): String {
         val handle =
             synchronized(attaching) {
+                val requested = exclusions()
                 val create =
                     synchronized(guard) {
                         check(!closed && current?.engine === e)
-                        tun == null || replace
+                        tun == null || replace || needsNewVpn(attachedApps, requested, isLockdownEnabled)
                     }
                 // Establish the replacement before retiring the old descriptor.
                 // Never hold the shutdown lock across Binder or native calls.
+                var nextApps: VpnApps? = null
                 val fresh =
                     if (create)
                         Builder()
@@ -292,6 +307,7 @@ class TunnelService : VpnService() {
                             .addRoute("0.0.0.0", 0)
                             .setUnderlyingNetworks(arrayOf(n))
                             .setBlocking(false)
+                            .also { nextApps = configureApps(it, requested) }
                             .establish() ?: error("Нет разрешения Android на VPN")
                     else null
                 val fd =
@@ -303,6 +319,7 @@ class TunnelService : VpnService() {
                         if (fresh != null) {
                             val old = tun
                             tun = fresh
+                            attachedApps = nextApps
                             old?.close()
                         }
                         tun!!.dup()
@@ -361,9 +378,10 @@ class TunnelService : VpnService() {
         return vpn
     }
 
-    private suspend fun changed(platform: AndroidPlatform, time: Long): Boolean {
+    private suspend fun changed(platform: AndroidPlatform, time: Long, checkApps: Boolean = false): Boolean {
         val until = elapsedRealtime() + time
         while (currentCoroutineContext().isActive) {
+            if (checkApps && needsNewVpn(attachedApps, exclusions(), isLockdownEnabled)) return true
             val wait = until - elapsedRealtime()
             if (wait <= 0 || withTimeoutOrNull(wait) { wake.receive() } == null)
                 return !platform.refresh(connectivity.physical())
@@ -443,7 +461,7 @@ class TunnelService : VpnService() {
                                     connectivity.getLinkProperties(vpn)?.interfaceName
                                 }
                             e.report(iface, monitor.report(), BuildConfig.VERSION_CODE.toLong())
-                            if (changed(platform, 10_000)) {
+                            if (changed(platform, 10_000, checkApps = true)) {
                                 history.networkChanged(elapsedRealtime())
                                 break
                             }
@@ -565,11 +583,12 @@ class TunnelService : VpnService() {
     }
 
     override fun onDestroy() {
+        vpnPreferences.unregisterOnSharedPreferenceChangeListener(appListener)
         releaseTunnel()
         Client.running = false
         Client.state.update {
-            if (it.phase in setOf(Phase.DENIED, Phase.FAILED)) it.copy(alwaysOn = false)
-            else it.copy(phase = Phase.OFF, detail = "", panel = false, alwaysOn = false)
+            if (it.phase in setOf(Phase.DENIED, Phase.FAILED)) it.copy(alwaysOn = false, apps = null)
+            else it.copy(phase = Phase.OFF, detail = "", panel = false, alwaysOn = false, apps = null)
         }
         super.onDestroy()
     }
